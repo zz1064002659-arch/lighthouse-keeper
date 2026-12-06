@@ -1,0 +1,167 @@
+// 所有可调数值集中在这里。
+
+export const QUALITY = [
+  { name: '普通', color: '#e8dcc4', mult: 1 },
+  { name: '优质', color: '#f2c14e', mult: 1.6 },
+  { name: '异彩', color: '#d08cff', mult: 3 },
+];
+
+export const ITEMS = {
+  fish: { name: '小鱼', kind: 'food', lv: 1, color: '#8fc3e6', icon: '鱼', desc: '潮水带来的小银鱼。' },
+  kelp: { name: '海带', kind: 'food', lv: 1, color: '#5f9a55', icon: '藻', desc: '厚实的海带，可以煮汤。' },
+  clam: { name: '花蛤', kind: 'food', lv: 1, color: '#e6cda8', icon: '蛤', desc: '藏在湿沙里的花蛤。' },
+  shrimp: { name: '红虾', kind: 'food', lv: 2, color: '#ef7d5e', icon: '虾', desc: '灯光照得更远后，才会被潮水带来。' },
+  grape: { name: '海葡萄', kind: 'food', lv: 2, color: '#86cf72', icon: '葡', desc: '一串串亮晶晶的海葡萄。' },
+  snail: { name: '星螺', kind: 'food', lv: 3, color: '#f3bd74', icon: '螺', desc: '壳上有星星纹路的深海螺。' },
+  moonfish: { name: '月光鱼', kind: 'food', lv: 3, color: '#d6e8ff', icon: '月', desc: '只在明灯下出现，会微微发光。' },
+  wood: { name: '漂流木', kind: 'mat', lv: 1, color: '#b08a5e', icon: '木', fuel: 1, desc: '建材，也能当灯油烧（+1）。' },
+  iron: { name: '沉船铁件', kind: 'mat', lv: 1, color: '#8a94a3', icon: '铁', desc: '误入妖怪海域的船留下的零件。' },
+  algae: { name: '萤藻', kind: 'fuel', lv: 1, color: '#a8f5df', icon: '萤', fuel: 3, desc: '会发光的海藻，上好的灯油（+3）。' },
+};
+
+export const TIDE_WEIGHTS = {
+  1: { fish: 3, kelp: 3, clam: 3, wood: 4, iron: 1.1, algae: 1.2 },
+  2: { fish: 2.5, kelp: 2.5, clam: 2.5, wood: 3.5, iron: 1.6, algae: 1.5, shrimp: 3, grape: 2.4 },
+  3: { fish: 2, kelp: 2, clam: 2.5, wood: 3.5, iron: 2, algae: 1.8, shrimp: 2.5, grape: 2, snail: 2.2, moonfish: 2 },
+};
+
+export const TIDE = {
+  baseCount: 13,
+  perLevel: 3,
+  bigTideMult: 1.6,
+  netMult: 1.4,
+  quality: { normal: [0.17, 0.04], big: [0.3, 0.1] },
+  giftChance: 0.4,
+  stolenReturnChance: 0.35,
+};
+
+export const RECIPES = {
+  skewer: { name: '烤鱼串', lv: 1, need: { fish: 1 }, price: 6, time: 2.5, icon: '串', color: '#d99a5b' },
+  soup: { name: '海带花蛤汤', lv: 1, need: { kelp: 1, clam: 1 }, price: 10, time: 3, icon: '汤', color: '#cfd9a6' },
+  tempura: { name: '红虾天妇罗', lv: 2, need: { shrimp: 2 }, price: 18, time: 3.5, icon: '炸', color: '#f0c460' },
+  bowl: { name: '海葡萄鱼饭', lv: 2, need: { grape: 1, fish: 1, kelp: 1 }, price: 24, time: 4, icon: '饭', color: '#a6d585' },
+  snailyaki: { name: '星螺烧', lv: 3, need: { snail: 1, clam: 1 }, price: 32, time: 4, icon: '烧', color: '#ee9c52' },
+  chazuke: { name: '月光茶泡饭', lv: 3, need: { moonfish: 1, kelp: 1 }, price: 38, time: 4.5, icon: '月', color: '#dce9ff' },
+};
+
+export const YOKAI = {
+  jelly: {
+    name: '水母灵', kind: 'normal', lv: 1, model: 'jelly', orders: ['skewer', 'soup'], tip: 1,
+    hello: ['咕噜……好香。', '这里的灯，暖暖的。'], thanks: ['好吃，身体都变透明了。', '明天还来。'],
+  },
+  puffer: {
+    name: '河豚丸', kind: 'normal', lv: 1, model: 'puffer', orders: ['soup', 'skewer'], tip: 1.1,
+    hello: ['快点快点，饿得要鼓起来了！'], thanks: ['呼——舒服了。'],
+  },
+  octo: {
+    name: '章鱼小僧', kind: 'normal', lv: 2, model: 'octo', orders: ['tempura', 'bowl', 'soup'], tip: 1.2,
+    hello: ['施主，贫僧化个缘。'], thanks: ['善哉，善哉。'],
+  },
+  angler: {
+    name: '灯笼鱼', kind: 'normal', lv: 2, model: 'angler', orders: ['bowl', 'tempura', 'skewer'], tip: 1.2,
+    hello: ['我也提着一盏小灯哦。'], thanks: ['你的灯比我的亮多了。'],
+  },
+  seabunny: {
+    name: '海兔仙', kind: 'normal', lv: 3, model: 'seabunny', orders: ['chazuke', 'snailyaki', 'bowl'], tip: 1.4,
+    hello: ['听说明灯下有好吃的。'], thanks: ['月光的味道……'],
+  },
+  hermit: {
+    name: '寄居蟹宝宝', kind: 'special', lv: 1, model: 'hermit', orders: ['soup', 'skewer', 'tempura'], tip: 1,
+    hello: ['背、背着宝贝走了好远……'], thanks: ['这个给你，是我在海底捡到的！'],
+  },
+  xiaoxi: {
+    name: '小汐', kind: 'special', lv: 1, model: 'seahorse', orders: ['soup'], tip: 1.2, tutorial: true,
+    hello: ['灯……亮了呢。好久没有看见这座塔亮起来了。'], thanks: ['好好喝！'],
+  },
+  whale: {
+    name: '白鲸灵', kind: 'big', model: 'whale', orders: ['soup', 'skewer'], reward: { coins: 40, token: 'whaleScale' },
+    hello: ['……人类的守塔人。又有人回来了啊。'],
+    thanks: ['这碗汤，有很久以前的味道。', '收下吧，这是「鲸歌之鳞」。有了它，灯塔会想起自己原本的光。'],
+  },
+  dragon: {
+    name: '龙之子', kind: 'big', model: 'dragon', orders: ['tempura', 'bowl'], reward: { coins: 80, token: 'dragonTear' },
+    hello: ['听说这里有人类的灯？哼，我才不是专门来吃饭的。'],
+    thanks: ['……再来一份也不是不行。', '这个给你，「龙泪珠」。别弄丢了，笨蛋守塔人。'],
+  },
+};
+
+export const NORMAL_POOL = ['jelly', 'puffer', 'octo', 'angler', 'seabunny'];
+
+export const TOKENS = {
+  whaleScale: { name: '鲸歌之鳞', desc: '白鲸灵的信物。可以让灯塔升到第 2 级。' },
+  dragonTear: { name: '龙泪珠', desc: '龙之子的信物。可以让灯塔升到第 3 级。' },
+};
+
+export const TREASURES = {
+  bell: { name: '醒神铃', hint: '据说做机器的工坊很想要它：摇一摇，整夜都不困。', trade: 'robot', icon: '铃' },
+  pearl: { name: '忆往珠', hint: '据说开馆子的老厨子很想要它：能尝到过去的味道。', trade: 'pot', icon: '珠' },
+  mirage: { name: '蜃气贝', hint: '据说跑船的渔队很想要它：能看见海里藏着什么。', trade: 'net', icon: '贝' },
+};
+
+export const TOOLS = {
+  robot: { name: '赶海机器人', from: '机械工坊', desc: '每天清晨自动帮你捡沙滩上的东西。' },
+  pot: { name: '名厨铜锅', from: '老厨子', desc: '随身炉做菜速度翻倍。' },
+  net: { name: '大渔网', from: '渔队', desc: '每次潮水带来的东西多 40%。' },
+  bell: { name: '驱妖铃', from: '行商', desc: '守夜时挥灯的范围更大、威力翻倍。' },
+};
+
+export const MERCHANT_GOODS = [
+  { id: 'oil', name: '灯油桶', desc: '灯油 +4', cost: 12 },
+  { id: 'wood', name: '木料一捆', desc: '漂流木 ×3', cost: 9 },
+  { id: 'iron', name: '铁件一捆', desc: '沉船铁件 ×2', cost: 14 },
+  { id: 'bell', name: '驱妖铃', desc: TOOLS.bell.desc, cost: 40, once: true },
+];
+
+export const LIGHTHOUSE = {
+  1: { name: '残灯', cap: 10, need: 3, unlock: '' },
+  2: {
+    name: '重燃', cap: 14, need: 5,
+    cost: { wood: 6, iron: 2, coins: 30, token: 'whaleScale' },
+    unlock: '潮水开始带来红虾和海葡萄；解锁天妇罗和鱼饭；章鱼小僧、灯笼鱼会循光而来。',
+  },
+  3: {
+    name: '明灯', cap: 18, need: 7,
+    cost: { wood: 10, iron: 5, coins: 80, token: 'dragonTear' },
+    unlock: '潮水开始带来星螺和月光鱼；解锁星螺烧和茶泡饭；海兔仙会循光而来。',
+  },
+};
+
+export const BUILDINGS = {
+  table: { name: '食台', cost: { wood: 3 }, seat: true, atmos: 0, desc: '矮桌加坐垫，可以接待一位客人。' },
+  lanternPost: { name: '红灯笼柱', cost: { wood: 2, iron: 1 }, atmos: 2, desc: '夜里会亮起来。氛围 +2' },
+  stoneLantern: { name: '石灯笼', cost: { iron: 2 }, atmos: 2, desc: '老派的石灯笼。氛围 +2' },
+  pine: { name: '盆栽小松', cost: { wood: 1, kelp: 1 }, atmos: 1, desc: '海风吹不倒的小松。氛围 +1' },
+  chime: { name: '风铃架', cost: { iron: 1, clam: 2 }, atmos: 1, desc: '贝壳做的风铃。氛围 +1' },
+};
+
+export const PHASES = {
+  morning: { name: '清晨 · 退潮', dur: 55 },
+  day: { name: '白天 · 涨潮营业', dur: 150 },
+  dusk: { name: '黄昏 · 整备', dur: 40 },
+  night: { name: '夜晚', dur: 9 },
+};
+
+export const RESTAURANT = {
+  spawnInterval: 13,
+  firstSpawn: 4,
+  patience: 55,
+  bigPatience: 150,
+  eatTime: 4,
+  atmosSpawnBonus: 0.03,
+  atmosTipBonus: 0.03,
+  specialChance: 0.4,
+};
+
+export const NIGHT = {
+  raidDuration: 55,
+  hitCooldown: 0.42,
+  radius: 2.5,
+  bellRadius: 3.4,
+  raiderHp: 2,
+  raiderSpeed: 1.7,
+  fleeSpeed: 2.3,
+  grabTime: 2.6,
+};
+
+export const isBigTideDay = (day) => day % 3 === 2;
+export const isMerchantDay = (day) => day % 3 === 0;

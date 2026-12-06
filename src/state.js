@@ -1,0 +1,120 @@
+const SAVE_KEY = 'lighthouse-keeper-save-v1';
+
+export function newState() {
+  return {
+    day: 1,
+    phase: 'morning',
+    coins: 10,
+    oil: 0,
+    lhLevel: 1,
+    items: {},
+    dishes: {},
+    treasures: {},
+    tokens: {},
+    tools: { robot: false, pot: false, net: false, bell: false },
+    buildings: [
+      { type: 'table', col: 2, row: 3, rot: 2 },
+      { type: 'table', col: 4, row: 3, rot: 2 },
+      { type: 'lanternPost', col: 0, row: 4, rot: 0 },
+    ],
+    gifts: [],
+    stolen: [],
+    flags: { tutorial: 0, metMerchant: false, finished: false },
+    stats: { served: 0, earned: 0 },
+    log: { earned: 0, served: 0, lost: [] },
+  };
+}
+
+const triple = () => [0, 0, 0];
+
+export function itemCount(st, id) {
+  const a = st.items[id];
+  return a ? a[0] + a[1] + a[2] : 0;
+}
+
+export function addItem(st, id, q = 0, n = 1) {
+  (st.items[id] ||= triple())[q] += n;
+}
+
+export function takeItem(st, id, n, prefer = 'high') {
+  if (itemCount(st, id) < n) return null;
+  const a = st.items[id];
+  const order = prefer === 'high' ? [2, 1, 0] : [0, 1, 2];
+  const taken = [];
+  for (const q of order) {
+    while (a[q] > 0 && taken.length < n) {
+      a[q]--;
+      taken.push(q);
+    }
+  }
+  return taken;
+}
+
+export function dishCount(st, id) {
+  const a = st.dishes[id];
+  return a ? a[0] + a[1] + a[2] : 0;
+}
+
+export function addDish(st, id, q) {
+  (st.dishes[id] ||= triple())[q] += 1;
+}
+
+export function takeDish(st, id) {
+  const a = st.dishes[id];
+  if (!a) return null;
+  for (const q of [2, 1, 0]) {
+    if (a[q] > 0) {
+      a[q]--;
+      return q;
+    }
+  }
+  return null;
+}
+
+export function canAfford(st, cost) {
+  for (const k in cost) {
+    if (k === 'coins') {
+      if (st.coins < cost.coins) return false;
+    } else if (k === 'token') {
+      if (!st.tokens[cost.token]) return false;
+    } else if (itemCount(st, k) < cost[k]) return false;
+  }
+  return true;
+}
+
+export function pay(st, cost) {
+  if (!canAfford(st, cost)) return false;
+  for (const k in cost) {
+    if (k === 'coins') st.coins -= cost.coins;
+    else if (k === 'token') st.tokens[cost.token]--;
+    else takeItem(st, k, cost[k], 'low');
+  }
+  return true;
+}
+
+export function save(st) {
+  try {
+    localStorage.setItem(SAVE_KEY, JSON.stringify(st));
+  } catch (e) {
+    /* storage may be unavailable */
+  }
+}
+
+export function load() {
+  try {
+    const raw = localStorage.getItem(SAVE_KEY);
+    if (!raw) return null;
+    const st = JSON.parse(raw);
+    return { ...newState(), ...st };
+  } catch (e) {
+    return null;
+  }
+}
+
+export function clearSave() {
+  try {
+    localStorage.removeItem(SAVE_KEY);
+  } catch (e) {
+    /* ignore */
+  }
+}

@@ -1,0 +1,160 @@
+import * as THREE from 'three';
+import { makePlayerModel, makeStoveModel } from '../models/characters.js';
+import { groundAt, onDock } from '../world/terrain.js';
+import { damp, angleDamp, clamp } from '../util.js';
+
+export class Player {
+  constructor(game) {
+    this.game = game;
+    this.m = makePlayerModel();
+    game.scene.add(this.m.root);
+    this.pos = new THREE.Vector3(2, 0, 8.5);
+    this.pos.y = groundAt(this.pos.x, this.pos.z);
+    this.facing = Math.PI;
+    this.speed = 0;
+    this.walkT = 0;
+    this.swingT = 0;
+    this.cooldown = 0;
+  }
+
+  forward() {
+    return new THREE.Vector3(Math.sin(this.facing), 0, Math.cos(this.facing));
+  }
+
+  blocked(x, z) {
+    const g = this.game;
+    if (Math.hypot(x, z) > 34) return true;
+    const h = groundAt(x, z);
+    if (h < g.waterLevel - 0.4 && !onDock(x, z)) return true;
+    for (const o of g.obstacles()) {
+      if (o.r) {
+        if (Math.hypot(x - o.x, z - o.z) < o.r) return true;
+      } else if (Math.abs(x - o.x) < o.hw && Math.abs(z - o.z) < o.hd) return true;
+    }
+    return false;
+  }
+
+  attack() {
+    if (this.cooldown > 0) return false;
+    this.cooldown = this.game.params.hitCooldown;
+    this.swingT = 0.35;
+    return true;
+  }
+
+  update(dt, input, camYaw, canMove) {
+    const k = input.keys;
+    let mx = 0;
+    let mz = 0;
+    if (canMove) {
+      if (k.KeyW || k.ArrowUp) mz += 1;
+      if (k.KeyS || k.ArrowDown) mz -= 1;
+      if (k.KeyA || k.ArrowLeft) mx -= 1;
+      if (k.KeyD || k.ArrowRight) mx += 1;
+    }
+    const fwd = new THREE.Vector3(-Math.sin(camYaw), 0, -Math.cos(camYaw));
+    const right = new THREE.Vector3(Math.cos(camYaw), 0, -Math.sin(camYaw));
+    const dir = fwd.multiplyScalar(mz).add(right.multiplyScalar(mx));
+    const moving = dir.lengthSq() > 0.01;
+    const run = k.ShiftLeft || k.ShiftRight;
+    const target = moving ? (run ? 7.2 : 4.6) : 0;
+    this.speed = damp(this.speed, target, 12, dt);
+    if (moving) {
+      dir.normalize();
+      this.facing = angleDamp(this.facing, Math.atan2(dir.x, dir.z), 14, dt);
+      this.moveDir = dir;
+    }
+    if (this.speed > 0.05 && this.moveDir) {
+      const step = this.moveDir.clone().multiplyScalar(this.speed * dt);
+      const nx = this.pos.x + step.x;
+      const nz = this.pos.z + step.z;
+      if (!this.blocked(nx, nz)) {
+        this.pos.x = nx;
+        this.pos.z = nz;
+      } else if (!this.blocked(nx, this.pos.z)) {
+        this.pos.x = nx;
+      } else if (!this.blocked(this.pos.x, nz)) {
+        this.pos.z = nz;
+      }
+    }
+    const gy = groundAt(this.pos.x, this.pos.z);
+    this.pos.y = damp(this.pos.y, gy, 20, dt);
+
+    this.cooldown = Math.max(0, this.cooldown - dt);
+    this.walkT += dt * (2 + this.speed * 1.7);
+    const sw = clamp(this.speed / 4.6, 0, 1.4);
+    const m = this.m;
+    m.root.position.copy(this.pos);
+    m.root.rotation.y = this.facing;
+    const s = Math.sin(this.walkT);
+    m.legL.rotation.x = s * 0.7 * sw;
+    m.legR.rotation.x = -s * 0.7 * sw;
+    m.armL.rotation.x = -s * 0.6 * sw;
+    m.body.position.y = Math.abs(Math.cos(this.walkT)) * 0.06 * sw + Math.sin(this.walkT * 0.3) * 0.01;
+    m.body.rotation.x = sw * 0.06;
+    if (this.swingT > 0) {
+      this.swingT -= dt;
+      const p = 1 - this.swingT / 0.35;
+      m.armR.rotation.x = -2.6 * Math.sin(p * Math.PI);
+      m.armR.rotation.z = -0.4 * Math.sin(p * Math.PI);
+    } else {
+      m.armR.rotation.x = damp(m.armR.rotation.x, s * 0.6 * sw - 0.15, 12, dt);
+      m.armR.rotation.z = damp(m.armR.rotation.z, 0, 12, dt);
+    }
+    m.lantern.rotation.x = -m.armR.rotation.x * 0.8;
+    m.headG.rotation.y = Math.sin(this.walkT * 0.21) * 0.08;
+  }
+
+  setNight(night, raid) {
+    this.m.light.intensity = night * (raid ? 14 : 5);
+  }
+}
+
+export class Stove {
+  constructor(game) {
+    this.game = game;
+    this.m = makeStoveModel();
+    game.scene.add(this.m.root);
+    this.pos = new THREE.Vector3(3, 1.4, 9);
+    this.hop = 0;
+    this.queue = [];
+    this.current = null;
+  }
+
+  get busy() {
+    return !!this.current || this.queue.length > 0;
+  }
+
+  update(dt, player, t) {
+    const right = new THREE.Vector3(Math.cos(player.facing), 0, -Math.sin(player.facing));
+    const back = player.forward().multiplyScalar(-0.9);
+    const target = player.pos.clone().add(right.multiplyScalar(-1.0)).add(back);
+    const d = target.clone().sub(this.pos);
+    d.y = 0;
+    const dist = d.length();
+    if (dist > 0.15) {
+      const sp = Math.min(dist * 4, 9);
+      this.pos.addScaledVector(d.normalize(), sp * dt);
+      this.hop += dt * 12;
+    } else {
+      this.hop = damp(this.hop, Math.round(this.hop / Math.PI) * Math.PI, 8, dt);
+    }
+    if (dist > 8) this.pos.copy(target);
+    const gy = groundAt(this.pos.x, this.pos.z);
+    const m = this.m;
+    m.root.position.set(this.pos.x, gy + Math.abs(Math.sin(this.hop)) * 0.15, this.pos.z);
+    m.root.rotation.y = angleDamp(m.root.rotation.y, player.facing, 6, dt);
+    m.feet.forEach((f, i) => (f.position.y = 0.06 + Math.max(0, Math.sin(this.hop + i * Math.PI)) * 0.06));
+
+    const cooking = !!this.current;
+    m.flames.visible = cooking;
+    m.potGroup.visible = cooking;
+    if (cooking) {
+      m.flames.children.forEach((f, i) => {
+        f.scale.y = 0.8 + Math.sin(t * 20 + i * 2) * 0.3;
+      });
+      m.body.rotation.z = Math.sin(t * 18) * 0.04;
+    } else {
+      m.body.rotation.z = 0;
+    }
+  }
+}

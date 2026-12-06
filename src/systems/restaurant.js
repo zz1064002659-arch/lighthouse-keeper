@@ -1,0 +1,393 @@
+import * as THREE from 'three';
+import { YOKAI, RECIPES, QUALITY, RESTAURANT, NORMAL_POOL, TREASURES, TOKENS, TIDE, isBigTideDay } from '../data.js';
+import { makeYokai } from '../models/yokai.js';
+import { makeDish } from '../models/items.js';
+import { DECK, groundAt } from '../world/terrain.js';
+import { damp, rand, pick, angleDamp } from '../util.js';
+import { takeDish, dishCount } from '../state.js';
+import { makeGift } from './tide.js';
+
+const BIG_SPOT = new THREE.Vector3(DECK.cx, DECK.h + 3.3, DECK.z0 + DECK.d + 2.2);
+
+class Guest {
+  constructor(game, typeId, seat, opts = {}) {
+    this.game = game;
+    this.typeId = typeId;
+    this.def = YOKAI[typeId];
+    this.big = this.def.kind === 'big';
+    this.special = this.def.kind === 'special';
+    this.seat = seat;
+    this.model = makeYokai(this.def.model);
+    game.scene.add(this.model.root);
+    const a = rand(0.2, Math.PI - 0.2);
+    this.pos = new THREE.Vector3(Math.cos(a) * 46, game.waterLevel + 1.6, Math.sin(a) * 46);
+    this.model.root.position.copy(this.pos);
+    this.target = this.big ? BIG_SPOT.clone() : seat.pos.clone().setY(seat.pos.y + 0.35 + this.model.hover);
+    this.state = 'arrive';
+    this.t = rand(0, 10);
+    this.orders = opts.orders || (this.big ? [...this.def.orders] : [this.pickOrder()]);
+    this.patienceMax = opts.patience || (this.big ? RESTAURANT.bigPatience : RESTAURANT.patience);
+    this.patience = this.patienceMax;
+    this.yaw = 0;
+    this.bubble = game.ui.makeBubble();
+    this.dish = null;
+    this.eatT = 0;
+    this.earned = 0;
+    this.leaveDir = new THREE.Vector3(Math.cos(a), 0, Math.sin(a));
+  }
+
+  pickOrder() {
+    const lv = this.game.state.lhLevel;
+    const opts = this.def.orders.filter((r) => RECIPES[r].lv <= lv);
+    return pick(opts.length ? opts : ['skewer']);
+  }
+
+  get order() {
+    return this.orders[0];
+  }
+
+  get waiting() {
+    return this.state === 'wait';
+  }
+
+  interactPos() {
+    return this.big ? new THREE.Vector3(BIG_SPOT.x, DECK.h, BIG_SPOT.z - 0.8) : this.pos;
+  }
+
+  serve() {
+    const g = this.game;
+    const q = takeDish(g.state, this.order);
+    if (q === null) return false;
+    this.servedQ = q;
+    this.state = 'eat';
+    this.eatT = RESTAURANT.eatTime;
+    this.dish = makeDish(this.order);
+    const dp = this.big ? this.pos.clone().add(new THREE.Vector3(0, -0.6, 2.4)) : this.seat.dish;
+    this.dish.position.copy(dp);
+    if (this.big) this.dish.scale.setScalar(2.2);
+    g.scene.add(this.dish);
+    g.audio.play('serve');
+    g.markDirty();
+    return true;
+  }
+
+  finishDish() {
+    const g = this.game;
+    const st = g.state;
+    const r = RECIPES[this.order];
+    const atmos = g.build.atmos();
+    const fast = this.patience / this.patienceMax > 0.5 ? 1.1 : 1;
+    const value = Math.round(r.price * QUALITY[this.servedQ].mult * (this.def.tip || 1) * (1 + atmos * RESTAURANT.atmosTipBonus) * fast);
+    st.coins += value;
+    st.log.earned += value;
+    st.log.served += 1;
+    st.stats.served += 1;
+    st.stats.earned += value;
+    this.earned += value;
+    g.ui.floatText(this.pos.clone().setY(this.pos.y + 0.8), `+${value} 灵贝`, '#ffe08a', true);
+    g.audio.play('coin');
+    g.fx.hearts(this.pos.clone().setY(this.pos.y + 0.5), this.servedQ + 2);
+    if (this.dish) g.scene.remove(this.dish);
+    this.dish = null;
+    this.orders.shift();
+    g.markDirty();
+    g.tutorial.onServed(this);
+    if (this.orders.length) {
+      this.state = 'wait';
+      this.patience = Math.max(this.patience, this.patienceMax * 0.6);
+      return;
+    }
+    this.onAllDone();
+  }
+
+  onAllDone() {
+    const g = this.game;
+    const st = g.state;
+    this.say(pick(this.def.thanks || ['谢谢款待。']));
+    if (this.big) {
+      const rw = this.reward;
+      st.coins += rw.coins;
+      st.log.earned += rw.coins;
+      const lines = this.def.thanks.map((text) => ({ name: this.def.name, text }));
+      if (rw.token) {
+        st.tokens[rw.token] = (st.tokens[rw.token] || 0) + 1;
+        lines.push({ name: '', text: `获得了「${TOKENS[rw.token].name}」和 ${rw.coins} 灵贝。去灯塔门口按 F，就可以用它升级灯塔。` });
+      } else {
+        lines.push({ name: '', text: `${this.def.name}留下了 ${rw.coins} 灵贝。` });
+      }
+      g.audio.play('upgrade');
+      g.ui.dialog(lines);
+      g.markDirty();
+    } else if (this.special) {
+      if (this.typeId === 'xiaoxi') {
+        st.treasures.bell = (st.treasures.bell || 0) + 1;
+        g.ui.dialog([
+          { name: '小汐', text: '好好喝！这是谢礼——「醒神铃」。' },
+          { name: '小汐', text: '这是我们妖怪的小宝贝。人类可稀罕这些了，过几天会有人类的船靠岸，你可以拿它去换有用的东西。' },
+          { name: '小汐', text: '不是每个妖怪都带着宝贝哦，只有像我这样偶尔路过的才有。要好好招待我们呀。' },
+          { name: '小汐', text: '对了，明天是大潮。大潮的日子，大妖们会顺着潮水上岛……记得多准备些吃的。' },
+        ]);
+      } else {
+        const id = pick(Object.keys(TREASURES));
+        st.treasures[id] = (st.treasures[id] || 0) + 1;
+        g.ui.banner(`${this.def.name}送给你一件宝贝：「${TREASURES[id].name}」`, 'gift', TREASURES[id].hint);
+        g.audio.play('notify');
+      }
+      g.markDirty();
+    } else if (Math.random() < TIDE.giftChance) {
+      st.gifts.push(makeGift(this.def.name, st.lhLevel));
+    }
+    this.leave(true);
+  }
+
+  say(text, dur = 3) {
+    this.speech = { text, t: dur };
+  }
+
+  leave(happy) {
+    if (this.state === 'leave') return;
+    this.state = 'leave';
+    if (!happy) {
+      this.game.fx.sad(this.pos.clone().setY(this.pos.y + 0.9));
+      this.say('……不等了。', 2);
+    }
+    if (this.dish) this.game.scene.remove(this.dish);
+    this.dish = null;
+    this.seatFree = true;
+  }
+
+  update(dt) {
+    const g = this.game;
+    this.t += dt;
+    const ctx = { eating: this.state === 'eat', moving: this.state === 'arrive' || this.state === 'leave' };
+    this.model.update(this.t, ctx);
+    const body = this.model.body;
+    if (this.state === 'arrive') {
+      const d = this.target.clone().sub(this.pos);
+      const flat = Math.hypot(d.x, d.z);
+      const speed = this.big ? 3.0 : 3.6;
+      if (flat > 0.05) {
+        const step = Math.min(flat, speed * dt);
+        this.pos.x += (d.x / flat) * step;
+        this.pos.z += (d.z / flat) * step;
+        this.yaw = angleDamp(this.yaw, Math.atan2(d.x, d.z), 5, dt);
+      }
+      const cruise = Math.max(groundAt(this.pos.x, this.pos.z), g.waterLevel) + (this.big ? 3.5 : 1.7);
+      const ty = flat < 3 ? this.target.y : Math.max(cruise, this.target.y);
+      this.pos.y = damp(this.pos.y, ty, 3, dt);
+      if (flat < 0.08 && Math.abs(this.pos.y - this.target.y) < 0.08) {
+        this.state = 'wait';
+        this.say(pick(this.def.hello || ['你好。']), 3.5);
+        g.audio.play('click');
+      }
+    } else if (this.state === 'wait' || this.state === 'eat') {
+      this.pos.lerp(this.target, 1 - Math.exp(-6 * dt));
+      let face;
+      if (this.big) face = Math.atan2(g.player.pos.x - this.pos.x, g.player.pos.z - this.pos.z);
+      else face = Math.atan2(this.seat.table.x - this.pos.x, this.seat.table.z - this.pos.z);
+      this.yaw = angleDamp(this.yaw, face, 6, dt);
+      if (this.state === 'wait') {
+        this.patience -= dt;
+        if (this.patience <= 0) this.leave(false);
+      } else {
+        this.eatT -= dt;
+        const mouth = this.model.face?.mouth;
+        if (mouth) mouth.scale.y = 0.3 + Math.abs(Math.sin(this.t * 11)) * 1.1;
+        body.position.y = -Math.abs(Math.sin(this.t * 5.5)) * 0.06;
+        if (this.dish) this.dish.scale.multiplyScalar(1 - dt * 0.12);
+        if (Math.floor(this.eatT * 2) !== Math.floor((this.eatT + dt) * 2)) g.audio.play('eat');
+        if (this.eatT <= 0) {
+          if (mouth) mouth.scale.y = 0.45;
+          body.position.y = 0;
+          this.finishDish();
+        }
+      }
+    } else if (this.state === 'leave') {
+      const away = this.leaveDir.clone().multiplyScalar(60);
+      const d = away.sub(this.pos);
+      const flat = Math.hypot(d.x, d.z);
+      this.pos.x += (d.x / flat) * 4.2 * dt;
+      this.pos.z += (d.z / flat) * 4.2 * dt;
+      this.pos.y = damp(this.pos.y, Math.max(groundAt(this.pos.x, this.pos.z), g.waterLevel) + 2.2, 2, dt);
+      this.yaw = angleDamp(this.yaw, Math.atan2(d.x, d.z), 4, dt);
+      if (Math.hypot(this.pos.x, this.pos.z) > 50) this.dead = true;
+    }
+    if (this.state !== 'eat') body.position.y = damp(body.position.y, 0, 8, dt) + Math.sin(this.t * 2.2) * 0.004;
+    this.model.root.position.copy(this.pos);
+    this.model.root.position.y += Math.sin(this.t * 2.2) * 0.07;
+    this.model.root.rotation.y = this.yaw;
+    if (this.speech) {
+      this.speech.t -= dt;
+      if (this.speech.t <= 0) this.speech = null;
+    }
+    this.updateBubble();
+  }
+
+  updateBubble() {
+    const g = this.game;
+    const anchor = this.pos.clone();
+    anchor.y += this.big ? 3.6 : 1.15;
+    const showOrder = this.state === 'wait';
+    const r = RECIPES[this.order];
+    let html = '';
+    if (this.speech) html += `<div class="say">${this.speech.text}</div>`;
+    if (showOrder && r) {
+      const have = dishCount(g.state, this.order) > 0;
+      const pct = Math.max(0, this.patience / this.patienceMax);
+      const extra = this.big && this.orders.length > 1 ? `<span class="more">还要 ${this.orders.length - 1} 道</span>` : '';
+      html += `<div class="order ${have ? 'ready' : ''} ${pct < 0.3 ? 'urgent' : ''}">
+        <span class="dish-icon" style="background:${r.color}">${r.icon}</span>
+        <span class="dish-name">${r.name}</span>${extra}
+        <div class="pat"><div style="width:${pct * 100}%"></div></div></div>`;
+    }
+    if (this.state === 'arrive' || this.state === 'wait') html = `<div class="who ${this.big ? 'big' : this.special ? 'special' : ''}">${this.def.name}</div>` + html;
+    g.ui.placeBubble(this.bubble, anchor, html);
+  }
+
+  dispose() {
+    this.game.scene.remove(this.model.root);
+    if (this.dish) this.game.scene.remove(this.dish);
+    this.game.ui.removeBubble(this.bubble);
+  }
+}
+
+export class Restaurant {
+  constructor(game) {
+    this.game = game;
+    this.guests = [];
+    this.open = false;
+  }
+
+  seatBusy(key) {
+    return this.guests.some((gu) => !gu.big && !gu.seatFree && gu.seat.key === key);
+  }
+
+  freeSeats() {
+    return this.game.build.seats().filter((s) => !this.seatBusy(s.key));
+  }
+
+  startDay() {
+    const g = this.game;
+    const st = g.state;
+    this.open = true;
+    this.spawnT = RESTAURANT.firstSpawn;
+    this.queue = st.day === 1 ? ['jelly', 'xiaoxi', 'puffer', 'jelly', 'puffer'] : [];
+    this.firstOrders = st.day === 1 ? { 0: ['skewer'], 1: ['soup'] } : {};
+    this.spawned = 0;
+    this.specialAt = st.day > 1 && !isBigTideDay(st.day) && Math.random() < RESTAURANT.specialChance ? rand(25, 90) : -1;
+    this.bigAt = isBigTideDay(st.day) ? 18 : -1;
+    this.dayT = 0;
+  }
+
+  stop() {
+    this.open = false;
+  }
+
+  sendAllHome() {
+    for (const gu of this.guests) if (gu.state !== 'leave') gu.leave(gu.state === 'eat');
+  }
+
+  spawn(typeId, opts = {}) {
+    const g = this.game;
+    const def = YOKAI[typeId];
+    let seat = null;
+    if (def.kind !== 'big') {
+      const free = this.freeSeats();
+      if (!free.length) return null;
+      seat = pick(free);
+    }
+    const gu = new Guest(g, typeId, seat, opts);
+    if (def.kind === 'big') {
+      const lv = g.state.lhLevel;
+      gu.reward = { ...def.reward };
+      if ((typeId === 'whale' && lv !== 1) || (typeId === 'dragon' && lv !== 2)) {
+        gu.reward = { coins: Math.round(def.reward.coins * 1.5) };
+      }
+    }
+    this.guests.push(gu);
+    this.spawned++;
+    return gu;
+  }
+
+  pickNormal() {
+    const lv = this.game.state.lhLevel;
+    const pool = NORMAL_POOL.filter((id) => YOKAI[id].lv <= lv);
+    const w = pool.map((id) => (YOKAI[id].lv === lv ? 1.6 : 1));
+    let r = Math.random() * w.reduce((a, b) => a + b, 0);
+    for (let i = 0; i < pool.length; i++) {
+      r -= w[i];
+      if (r <= 0) return pool[i];
+    }
+    return pool[0];
+  }
+
+  update(dt) {
+    const g = this.game;
+    if (this.open) {
+      this.dayT += dt;
+      this.spawnT -= dt;
+      if (this.spawnT <= 0 && this.freeSeats().length) {
+        const idx = this.spawned;
+        const type = this.queue.length ? this.queue.shift() : this.pickNormal();
+        const opts = {};
+        if (this.firstOrders[idx]) {
+          opts.orders = this.firstOrders[idx];
+          opts.patience = 999;
+        }
+        const gu = this.spawn(type, opts);
+        if (gu && gu.special) this.announceSpecial(gu);
+        const atmos = g.build.atmos();
+        this.spawnT = RESTAURANT.spawnInterval * (1 - Math.min(0.4, atmos * RESTAURANT.atmosSpawnBonus)) * rand(0.75, 1.2);
+        if (g.state.day === 1 && idx === 0) this.spawnT = 14;
+      }
+      if (this.specialAt > 0 && this.dayT > this.specialAt && this.freeSeats().length) {
+        this.specialAt = -1;
+        const gu = this.spawn('hermit');
+        if (gu) this.announceSpecial(gu);
+      }
+      if (this.bigAt > 0 && this.dayT > this.bigAt) {
+        this.bigAt = -1;
+        const lv = g.state.lhLevel;
+        const type = lv === 1 ? 'whale' : lv === 2 ? 'dragon' : pick(['whale', 'dragon']);
+        this.spawn(type);
+        g.ui.banner(`大妖「${YOKAI[type].name}」顺着大潮上岛了！`, 'big', `它想吃：${YOKAI[type].orders.map((o) => RECIPES[o].name).join('、')}`);
+        g.audio.play('big');
+      }
+    }
+    for (let i = this.guests.length - 1; i >= 0; i--) {
+      const gu = this.guests[i];
+      gu.update(dt);
+      if (gu.dead) {
+        gu.dispose();
+        this.guests.splice(i, 1);
+      }
+    }
+  }
+
+  announceSpecial(gu) {
+    const g = this.game;
+    g.ui.banner(`有特殊的妖怪上岛了：${gu.def.name}`, 'special', '特殊的妖怪会带着宝贝，好好招待它吧');
+    g.audio.play('notify');
+  }
+
+  nearestWaiting(pos) {
+    let best = null;
+    let bd = Infinity;
+    for (const gu of this.guests) {
+      if (!gu.waiting) continue;
+      const p = gu.interactPos();
+      const d = Math.hypot(p.x - pos.x, p.z - pos.z);
+      const lim = gu.big ? 4.2 : 1.9;
+      if (d < lim && d < bd) {
+        bd = d;
+        best = gu;
+      }
+    }
+    return best;
+  }
+
+  clearAll() {
+    for (const gu of this.guests) gu.dispose();
+    this.guests = [];
+  }
+}

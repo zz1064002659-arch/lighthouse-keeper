@@ -1,0 +1,65 @@
+import * as THREE from 'three';
+
+const vert = /* glsl */ `
+varying vec3 vDir;
+void main() {
+  vDir = normalize(position);
+  vec4 p = modelViewMatrix * vec4(position, 1.0);
+  gl_Position = projectionMatrix * p;
+  gl_Position.z = gl_Position.w;
+}
+`;
+
+const frag = /* glsl */ `
+uniform vec3 uTop;
+uniform vec3 uHorizon;
+uniform vec3 uSunDir;
+uniform vec3 uSunColor;
+uniform vec3 uMoonDir;
+uniform float uStars;
+uniform float uTime;
+varying vec3 vDir;
+
+float hash(vec3 p) { return fract(sin(dot(p, vec3(12.9898, 78.233, 45.164))) * 43758.5453); }
+
+void main() {
+  vec3 d = normalize(vDir);
+  float h = d.y;
+  vec3 col = mix(uHorizon, uTop, pow(clamp(h, 0.0, 1.0), 0.55));
+  if (h < 0.0) col = uHorizon;
+  float s = max(dot(d, normalize(uSunDir)), 0.0);
+  col += uSunColor * (pow(s, 600.0) * 4.0 + pow(s, 12.0) * 0.35);
+  float m = max(dot(d, normalize(uMoonDir)), 0.0);
+  col += vec3(0.85, 0.9, 1.0) * (smoothstep(0.9993, 0.9996, m) * 1.6 + pow(m, 40.0) * 0.25) * uStars;
+  if (uStars > 0.01 && h > 0.05) {
+    vec3 cell = floor(d * 180.0);
+    float r = hash(cell);
+    float tw = 0.6 + 0.4 * sin(uTime * 2.0 + r * 40.0);
+    col += vec3(1.0, 0.95, 0.85) * step(0.9965, r) * tw * uStars * smoothstep(0.05, 0.3, h);
+  }
+  gl_FragColor = vec4(col, 1.0);
+}
+`;
+
+export function createSky() {
+  const uniforms = {
+    uTop: { value: new THREE.Color('#4a90d9') },
+    uHorizon: { value: new THREE.Color('#cfe6f5') },
+    uSunDir: { value: new THREE.Vector3(0, 1, 0) },
+    uSunColor: { value: new THREE.Color('#fff6e6') },
+    uMoonDir: { value: new THREE.Vector3(-0.4, 0.6, -0.7) },
+    uStars: { value: 0 },
+    uTime: { value: 0 },
+  };
+  const mat = new THREE.ShaderMaterial({
+    uniforms,
+    vertexShader: vert,
+    fragmentShader: frag,
+    side: THREE.BackSide,
+    depthWrite: false,
+  });
+  const m = new THREE.Mesh(new THREE.SphereGeometry(450, 32, 16), mat);
+  m.frustumCulled = false;
+  m.renderOrder = -1;
+  return { mesh: m, uniforms };
+}
