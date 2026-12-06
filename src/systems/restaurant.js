@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { YOKAI, RECIPES, QUALITY, RESTAURANT, NORMAL_POOL, TREASURES, TOKENS, TIDE, isBigTideDay } from '../data.js';
+import { YOKAI, RECIPES, QUALITY, RESTAURANT, NORMAL_POOL, TREASURES, TOKENS, TIDE, isBigTideDay, isMerchantDay } from '../data.js';
 import { makeYokai } from '../models/yokai.js';
 import { makeDish } from '../models/items.js';
 import { DECK, groundAt } from '../world/terrain.js';
@@ -21,8 +21,10 @@ class Guest {
     this.model = makeYokai(this.def.model);
     if (!this.big) this.model.root.scale.setScalar(1.3);
     game.scene.add(this.model.root);
+    this.scripted = !!opts.scripted;
     const a = rand(0.2, Math.PI - 0.2);
-    this.pos = new THREE.Vector3(Math.cos(a) * 46, game.waterLevel + 1.6, Math.sin(a) * 46);
+    const far = opts.dist || 46;
+    this.pos = new THREE.Vector3(Math.cos(a) * far, game.waterLevel + 1.6, Math.sin(a) * far);
     this.model.root.position.copy(this.pos);
     this.target = this.big ? BIG_SPOT.clone() : seat.pos.clone().setY(seat.pos.y + 0.35 + this.model.hover);
     this.state = 'arrive';
@@ -79,16 +81,17 @@ class Guest {
     const r = RECIPES[this.order];
     const atmos = g.build.atmos();
     const fast = this.patience / this.patienceMax > 0.5 ? 1.1 : 1;
+    // Yokai do not pay. A good meal earns their favour, and favour comes back with tomorrow's tide.
     const value = Math.round(r.price * QUALITY[this.servedQ].mult * (this.def.tip || 1) * (1 + atmos * RESTAURANT.atmosTipBonus) * fast);
-    st.coins += value;
-    st.log.earned += value;
+    st.favor += value;
+    st.log.favor += value;
     st.log.served += 1;
     st.stats.served += 1;
-    st.stats.earned += value;
+    st.stats.favor += value;
     this.earned += value;
-    g.ui.floatText(this.pos.clone().setY(this.pos.y + 0.8), `+${value}`, '#ffe08a', true, 'coin');
-    g.audio.play('coin');
-    g.fx.hearts(this.pos.clone().setY(this.pos.y + 0.5), this.servedQ + 2);
+    g.ui.floatText(this.pos.clone().setY(this.pos.y + (this.big ? 2.4 : 0.8)), `+${value} 好感`, '#ffc0cf', true, 'favor');
+    g.audio.play('favor');
+    g.fx.hearts(this.pos.clone().setY(this.pos.y + 0.5), this.servedQ + 3);
     if (this.dish) g.scene.remove(this.dish);
     this.dish = null;
     this.orders.shift();
@@ -108,27 +111,28 @@ class Guest {
     this.say(pick(this.def.thanks || ['谢谢款待。']));
     if (this.big) {
       const rw = this.reward;
-      st.coins += rw.coins;
-      st.log.earned += rw.coins;
-      const lines = this.def.thanks.map((text) => ({ name: this.def.name, text }));
-      if (rw.token) {
-        st.tokens[rw.token] = (st.tokens[rw.token] || 0) + 1;
-        lines.push({ name: '', text: `获得了「${TOKENS[rw.token].name}」和 ${rw.coins} 灵贝。去灯塔门口按 F，就可以用它升级灯塔。` });
-      } else {
-        lines.push({ name: '', text: `${this.def.name}留下了 ${rw.coins} 灵贝。` });
+      st.favor += rw.favor;
+      st.log.favor += rw.favor;
+      st.stats.favor += rw.favor;
+      if (rw.token) st.tokens[rw.token] = (st.tokens[rw.token] || 0) + 1;
+      g.fx.hearts(this.pos.clone().setY(this.pos.y + 1.5), 8);
+      if (!g.tutorial.onBigDone(this, rw)) {
+        const lines = this.def.thanks.map((text) => ({ name: this.def.name, text }));
+        if (rw.token) lines.push({ name: '', text: `获得了「${TOKENS[rw.token].name}」和 ${rw.favor} 点好感。攒够材料，就去灯塔把它升上去。` });
+        else lines.push({ name: '', text: `${this.def.name}吃得很满足，留下了 ${rw.favor} 点好感。明天退潮，沙滩上会热闹得多。` });
+        g.audio.play('upgrade');
+        g.ui.dialog(lines);
       }
-      g.audio.play('upgrade');
-      g.ui.dialog(lines);
       g.markDirty();
     } else if (this.special) {
       if (this.typeId === 'xiaoxi') {
         st.treasures.bell = (st.treasures.bell || 0) + 1;
-        g.ui.dialog([
-          { name: '小汐', text: '好好喝！这是谢礼——「醒神铃」。' },
-          { name: '小汐', text: '这是我们妖怪的小宝贝。人类可稀罕这些了，过几天会有人类的船靠岸，你可以拿它去换有用的东西。' },
-          { name: '小汐', text: '不是每个妖怪都带着宝贝哦，只有像我这样偶尔路过的才有。要好好招待我们呀。' },
-          { name: '小汐', text: '对了，明天是大潮。大潮的日子，大妖们会顺着潮水上岛……记得多准备些吃的。' },
-        ]);
+        const lines = [
+          { name: '小汐', text: '好好吃！……灯真的又亮起来了呢。' },
+          { name: '小汐', text: '这个给你，「醒神铃」，是我们妖怪的小宝贝。我们留着没什么用，人类却稀罕得很。' },
+        ];
+        if (isMerchantDay(st.day + 1)) lines.push({ name: '小汐', text: '明天会有人类的商船靠岸。你拿去给行商看看，说不定能换到好东西。' });
+        g.ui.dialog(lines);
       } else {
         const id = pick(Object.keys(TREASURES));
         st.treasures[id] = (st.treasures[id] || 0) + 1;
@@ -179,8 +183,9 @@ class Guest {
       this.pos.y = damp(this.pos.y, ty, 3, dt);
       if (flat < 0.08 && Math.abs(this.pos.y - this.target.y) < 0.08) {
         this.state = 'wait';
-        this.say(pick(this.def.hello || ['你好。']), 3.5);
+        if (!(this.big && this.scripted)) this.say(pick(this.def.hello || ['你好。']), 3.5);
         g.audio.play('click');
+        g.tutorial.onGuestArrive(this);
       }
     } else if (this.state === 'wait' || this.state === 'eat') {
       this.pos.lerp(this.target, 1 - Math.exp(-6 * dt));
@@ -228,7 +233,7 @@ class Guest {
   updateBubble() {
     const g = this.game;
     const anchor = this.pos.clone();
-    anchor.y += this.big ? 3.6 : 1.15;
+    anchor.y += this.big ? 3.0 : 1.15;
     const showOrder = this.state === 'wait';
     const r = RECIPES[this.order];
     let html = '';
@@ -243,6 +248,8 @@ class Guest {
         <div class="pat"><div style="width:${pct * 100}%"></div></div></div>`;
     }
     if (this.state === 'arrive' || this.state === 'wait') html = `<div class="who ${this.big ? 'big' : this.special ? 'special' : ''}">${this.def.name}</div>` + html;
+    // A staged conversation speaks for the guest; its bubble would only sit in the way of the shot.
+    if (g.cine && g.ui.dialogOpen) html = '';
     g.ui.placeBubble(this.bubble, anchor, html);
   }
 
@@ -271,14 +278,23 @@ export class Restaurant {
   startDay() {
     const g = this.game;
     const st = g.state;
-    this.open = true;
+    // On day 1 the tutorial walks every guest in by hand.
+    this.open = !g.tutorial.day1;
     this.spawnT = RESTAURANT.firstSpawn;
-    this.queue = st.day === 1 ? ['jelly', 'xiaoxi', 'puffer', 'jelly', 'puffer'] : [];
-    this.firstOrders = st.day === 1 ? { 0: ['skewer'], 1: ['soup'] } : {};
+    // Xiaoxi drops by after the whale on day 2 with the first treasure, a day ahead of the merchant.
+    this.queue = st.day === 2 ? ['xiaoxi'] : [];
     this.spawned = 0;
-    this.specialAt = st.day > 1 && !isBigTideDay(st.day) && Math.random() < RESTAURANT.specialChance ? rand(25, 90) : -1;
-    this.bigAt = isBigTideDay(st.day) ? 18 : -1;
+    this.specialAt = st.day > 2 && !isBigTideDay(st.day) && Math.random() < RESTAURANT.specialChance ? rand(25, 90) : -1;
+    // The big yokai comes first on a spring tide, and has the island to itself until it has eaten.
+    this.bigAt = isBigTideDay(st.day) ? 3 : -1;
+    this.bigGuest = null;
     this.dayT = 0;
+  }
+
+  get bigBusy() {
+    if (this.bigAt > 0) return true;
+    const b = this.bigGuest;
+    return !!b && !b.dead && b.state !== 'leave';
   }
 
   stop() {
@@ -302,9 +318,10 @@ export class Restaurant {
     if (def.kind === 'big') {
       const lv = g.state.lhLevel;
       gu.reward = { ...def.reward };
-      if ((typeId === 'whale' && lv !== 1) || (typeId === 'dragon' && lv !== 2)) {
-        gu.reward = { coins: Math.round(def.reward.coins * 1.5) };
-      }
+      // The token is only handed over while the lighthouse still needs it.
+      const owed = (typeId === 'whale' && lv === 1) || (typeId === 'dragon' && lv === 2);
+      if (!owed || g.state.tokens[def.reward.token]) gu.reward = { favor: Math.round(def.reward.favor * 1.5) };
+      this.bigGuest = gu;
     }
     this.guests.push(gu);
     this.spawned++;
@@ -327,22 +344,22 @@ export class Restaurant {
     const g = this.game;
     if (this.open) {
       this.dayT += dt;
-      this.spawnT -= dt;
-      if (this.spawnT <= 0 && this.freeSeats().length) {
-        const idx = this.spawned;
+      const busy = this.bigBusy;
+      if (!busy) this.spawnT -= dt;
+      if (!busy && this.spawnT <= 0 && this.freeSeats().length) {
         const type = this.queue.length ? this.queue.shift() : this.pickNormal();
         const opts = {};
-        if (this.firstOrders[idx]) {
-          opts.orders = this.firstOrders[idx];
-          opts.patience = 999;
+        if (type === 'xiaoxi') {
+          // She orders whatever the kitchen can still manage after the whale.
+          opts.orders = [g.canMake('soup') || !g.canMake('skewer') ? 'soup' : 'skewer'];
+          opts.patience = 150;
         }
         const gu = this.spawn(type, opts);
         if (gu && gu.special) this.announceSpecial(gu);
         const atmos = g.build.atmos();
         this.spawnT = RESTAURANT.spawnInterval * (1 - Math.min(0.4, atmos * RESTAURANT.atmosSpawnBonus)) * rand(0.75, 1.2);
-        if (g.state.day === 1 && idx === 0) this.spawnT = 14;
       }
-      if (this.specialAt > 0 && this.dayT > this.specialAt && this.freeSeats().length) {
+      if (!busy && this.specialAt > 0 && this.dayT > this.specialAt && this.freeSeats().length) {
         this.specialAt = -1;
         const gu = this.spawn('hermit');
         if (gu) this.announceSpecial(gu);
@@ -351,8 +368,10 @@ export class Restaurant {
         this.bigAt = -1;
         const lv = g.state.lhLevel;
         const type = lv === 1 ? 'whale' : lv === 2 ? 'dragon' : pick(['whale', 'dragon']);
-        this.spawn(type);
-        g.ui.banner(`大妖「${YOKAI[type].name}」顺着大潮上岛了！`, 'big', `它想吃：${YOKAI[type].orders.map((o) => RECIPES[o].name).join('、')}`);
+        const first = g.tutorial.step === 'whale';
+        this.spawn(type, first ? { patience: 9999, scripted: true, dist: 34 } : {});
+        this.spawnT = 2.5;
+        g.ui.banner(`大妖「${YOKAI[type].name}」顺着大潮上岛了！`, 'big', first ? '' : `它想吃：${YOKAI[type].orders.map((o) => RECIPES[o].name).join('、')}`);
         g.audio.play('big');
       }
     }

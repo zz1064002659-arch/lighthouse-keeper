@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { makeBoat, makeHumanModel } from '../models/characters.js';
-import { DOCK } from '../world/terrain.js';
+import { DOCK, heightAt } from '../world/terrain.js';
 import { TREASURES, TOOLS, MERCHANT_GOODS } from '../data.js';
 import { addItem } from '../state.js';
 import { damp } from '../util.js';
@@ -39,6 +39,16 @@ export class Merchant {
     if (this.state === 'away') return;
     this.state = 'leaving';
     this.human.visible = false;
+  }
+
+  // The boat that brought the keeper pulls away from the dock and heads back to the human side.
+  depart() {
+    this.boatPos.copy(DOCKED);
+    this.boat.position.set(DOCKED.x, this.game.waterLevel + 0.35, DOCKED.z);
+    this.boat.rotation.set(0, Math.PI, 0);
+    this.boat.visible = true;
+    this.human.visible = false;
+    this.state = 'leaving';
   }
 
   reset() {
@@ -102,8 +112,12 @@ export class Merchant {
       this.boatPos.z += dt * 3;
       if (this.boatPos.x > 85) this.reset();
     }
-    this.boat.position.set(this.boatPos.x, level + 0.35 + Math.sin(this.t * 1.3) * 0.08, this.boatPos.z);
-    this.boat.rotation.z = Math.sin(this.t * 1.1) * 0.03;
+    // When the evening ebb drains the dock, the boat settles on the sand and lists a little.
+    const bed = heightAt(this.boatPos.x, this.boatPos.z) + 0.55;
+    const afloat = level + 0.35 + Math.sin(this.t * 1.3) * 0.08;
+    const aground = bed > afloat;
+    this.boat.position.set(this.boatPos.x, Math.max(afloat, bed), this.boatPos.z);
+    this.boat.rotation.z = damp(this.boat.rotation.z, aground ? 0.14 : Math.sin(this.t * 1.1) * 0.03, 2, dt);
     this.boat.rotation.y = damp(this.boat.rotation.y, this.state === 'leaving' ? -0.4 : Math.PI, 1.5, dt);
     if (this.human.visible) {
       const p = this.game.player.pos;

@@ -17,7 +17,22 @@ export const ITEMS = {
   wood: { name: '漂流木', kind: 'mat', lv: 1, color: '#b08a5e', icon: '木', fuel: 1, desc: '建材，也能当灯油烧（+1）。' },
   iron: { name: '沉船铁件', kind: 'mat', lv: 1, color: '#8a94a3', icon: '铁', desc: '误入妖怪海域的船留下的零件。' },
   algae: { name: '萤藻', kind: 'fuel', lv: 1, color: '#a8f5df', icon: '萤', fuel: 3, desc: '会发光的海藻，上好的灯油（+3）。' },
+  // Starter materials from Mum's chest; the tide never brings these.
+  copper: { name: '铜料', kind: 'mat', lv: 99, color: '#eaa56a', desc: '妈妈留下的铜料，修灯座用的。' },
+  stone: { name: '石料', kind: 'mat', lv: 99, color: '#c2bdb2', desc: '妈妈留下的石料，打地基用的。' },
 };
+
+// What Mum left under the lighthouse: enough to repair the lamp, raise the hall and furnish it.
+export const STARTER = { wood: 20, iron: 3, copper: 2, stone: 6, fish: 4, kelp: 3, clam: 3 };
+
+export const HALL = {
+  name: '交界食堂',
+  cost: { wood: 8, stone: 6 },
+  desc: '一片给客人坐的木台，加一间能做饭、也能睡觉的小屋。',
+};
+
+// Yesterday's favour turns into extra finds on the next ebb.
+export const favorBonus = (favor) => Math.min(14, Math.round(Math.sqrt(Math.max(0, favor)) * 1.1));
 
 export const TIDE_WEIGHTS = {
   1: { fish: 3, kelp: 3, clam: 3, wood: 4, iron: 1.1, algae: 1.2 },
@@ -74,12 +89,12 @@ export const YOKAI = {
     hello: ['灯……亮了呢。好久没有看见这座塔亮起来了。'], thanks: ['好好喝！'],
   },
   whale: {
-    name: '白鲸灵', kind: 'big', model: 'whale', orders: ['soup', 'skewer'], reward: { coins: 40, token: 'whaleScale' },
-    hello: ['……人类的守塔人。又有人回来了啊。'],
-    thanks: ['这碗汤，有很久以前的味道。', '收下吧，这是「鲸歌之鳞」。有了它，灯塔会想起自己原本的光。'],
+    name: '白鲸灵', kind: 'big', model: 'whale', orders: ['soup', 'skewer'], reward: { favor: 40, token: 'whaleScale' },
+    hello: ['小五，我又循着光来了。'],
+    thanks: ['还是这个味道。', '灯要一直亮着啊，小五。'],
   },
   dragon: {
-    name: '龙之子', kind: 'big', model: 'dragon', orders: ['tempura', 'bowl'], reward: { coins: 80, token: 'dragonTear' },
+    name: '龙之子', kind: 'big', model: 'dragon', orders: ['tempura', 'bowl'], reward: { favor: 80, token: 'dragonTear' },
     hello: ['听说这里有人类的灯？哼，我才不是专门来吃饭的。'],
     thanks: ['……再来一份也不是不行。', '这个给你，「龙泪珠」。别弄丢了，笨蛋守塔人。'],
   },
@@ -99,29 +114,29 @@ export const TREASURES = {
 };
 
 export const TOOLS = {
-  robot: { name: '赶海机器人', from: '机械工坊', desc: '每天清晨自动帮你捡沙滩上的东西。' },
+  robot: { name: '赶海机器人', from: '机械工坊', desc: '每天退潮时自动帮你捡沙滩上的东西。' },
   pot: { name: '名厨铜锅', from: '老厨子', desc: '随身炉做菜速度翻倍。' },
   net: { name: '大渔网', from: '渔队', desc: '每次潮水带来的东西多 40%。' },
   bell: { name: '驱妖铃', from: '行商', desc: '守夜时挥灯的范围更大、威力翻倍。' },
 };
 
 export const MERCHANT_GOODS = [
-  { id: 'oil', name: '灯油桶', desc: '灯油 +4', cost: 12 },
-  { id: 'wood', name: '木料一捆', desc: '漂流木 ×3', cost: 9 },
-  { id: 'iron', name: '铁件一捆', desc: '沉船铁件 ×2', cost: 14 },
-  { id: 'bell', name: '驱妖铃', desc: TOOLS.bell.desc, cost: 40, once: true },
+  { id: 'oil', name: '灯油桶', desc: '灯油 +4', cost: 8 },
+  { id: 'wood', name: '木料一捆', desc: '漂流木 ×3', cost: 6 },
+  { id: 'iron', name: '铁件一捆', desc: '沉船铁件 ×2', cost: 9 },
+  { id: 'bell', name: '驱妖铃', desc: TOOLS.bell.desc, cost: 30, once: true },
 ];
 
 export const LIGHTHOUSE = {
-  1: { name: '残灯', cap: 10, need: 3, unlock: '' },
+  1: { name: '残灯', cap: 10, need: 3, repair: { wood: 4, iron: 2, copper: 2 }, repairOil: 6, unlock: '' },
   2: {
     name: '重燃', cap: 14, need: 5,
-    cost: { wood: 6, iron: 2, coins: 60, token: 'whaleScale' },
+    cost: { wood: 6, iron: 2, token: 'whaleScale' },
     unlock: '潮水开始带来红虾和海葡萄；解锁天妇罗和鱼饭；章鱼小僧、灯笼鱼会循光而来。',
   },
   3: {
     name: '明灯', cap: 18, need: 7,
-    cost: { wood: 10, iron: 5, coins: 160, token: 'dragonTear' },
+    cost: { wood: 10, iron: 5, token: 'dragonTear' },
     unlock: '潮水开始带来星螺和月光鱼；解锁星螺烧和茶泡饭；海兔仙会循光而来。',
   },
 };
@@ -134,18 +149,18 @@ export const BUILDINGS = {
   chime: { name: '风铃架', cost: { iron: 1, clam: 2 }, atmos: 1, desc: '贝壳做的风铃。氛围 +1' },
 };
 
+// A day runs: high tide and business -> evening ebb and beachcombing -> night.
 export const PHASES = {
-  morning: { name: '清晨 · 退潮', dur: 55 },
   day: { name: '白天 · 涨潮营业', dur: 150 },
-  dusk: { name: '黄昏 · 整备', dur: 40 },
-  night: { name: '夜晚', dur: 9 },
+  ebb: { name: '傍晚 · 退潮赶海', dur: 75, springDur: 105 },
+  night: { name: '夜晚', dur: 45 },
 };
 
 export const RESTAURANT = {
   spawnInterval: 13,
   firstSpawn: 4,
   patience: 55,
-  bigPatience: 150,
+  bigPatience: 95,
   eatTime: 4,
   atmosSpawnBonus: 0.03,
   atmosTipBonus: 0.03,

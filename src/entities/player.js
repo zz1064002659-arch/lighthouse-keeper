@@ -131,7 +131,49 @@ export class Stove {
     return !!this.current || this.queue.length > 0;
   }
 
+  // Parks the spirit somewhere, fast asleep (it has been waiting on Mum's chest for years).
+  sleepAt(p) {
+    this.asleep = true;
+    this.pos.copy(p);
+    this.m.root.position.copy(p);
+    this.m.root.rotation.set(0, 0.5, 0.12);
+    this.m.flames.visible = false;
+    this.m.potGroup.visible = false;
+    for (const e of this.m.face.eyes) e.scale.y = 0.12;
+  }
+
+  wake() {
+    this.asleep = false;
+    this.m.root.rotation.set(0, this.m.root.rotation.y, 0);
+    this.m.body.scale.set(1, 1, 1);
+    this.hopBurst = 1.2;
+  }
+
   update(dt, player, t) {
+    const m0 = this.m;
+    if (this.asleep) {
+      const br = Math.sin(t * 1.6);
+      m0.body.scale.set(1 + br * 0.025, 1 - br * 0.03, 1 + br * 0.025);
+      return;
+    }
+    if (this.channel) {
+      // Hovering over the building site, spinning, fire roaring: the spirit doing its real job.
+      const c = this.channel;
+      c.t = (c.t || 0) + dt;
+      this.pos.lerp(c.pos, 1 - Math.exp(-4 * dt));
+      m0.root.position.set(this.pos.x, this.pos.y + Math.sin(t * 5) * 0.12, this.pos.z);
+      m0.root.rotation.y += dt * (4 + Math.sin(t * 2) * 2);
+      m0.flames.visible = true;
+      m0.potGroup.visible = false;
+      m0.flames.children.forEach((f, i) => (f.scale.y = 1.5 + Math.sin(t * 24 + i * 2) * 0.5));
+      m0.body.rotation.z = Math.sin(t * 22) * 0.06;
+      for (const e of m0.face.eyes) e.scale.y = 1;
+      return;
+    }
+    if (this.hopBurst > 0) {
+      this.hopBurst -= dt;
+      this.hop += dt * 16;
+    }
     const right = new THREE.Vector3(Math.cos(player.facing), 0, -Math.sin(player.facing));
     const back = player.forward().multiplyScalar(-0.9);
     const target = player.pos.clone().add(right.multiplyScalar(-1.0)).add(back);

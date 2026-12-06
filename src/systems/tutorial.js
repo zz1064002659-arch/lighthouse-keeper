@@ -1,85 +1,384 @@
-import { itemCount, dishCount } from '../state.js';
-import { LIGHTHOUSE, isBigTideDay, isMerchantDay } from '../data.js';
+import * as THREE from 'three';
+import { DECK, SHOP_POS } from '../world/terrain.js';
+import { LIGHTHOUSE, RECIPES, STARTER, ITEMS, TOKENS, isBigTideDay, isMerchantDay } from '../data.js';
+import { addItem, canAfford, dishCount } from '../state.js';
+import { icon } from '../ui/icons.js';
 
-// Day 1 is the tutorial; later days show a short goal line.
+// The opening two days are a fixed story told by the stove spirit. Day 1 has no clock of its own:
+// the sun moves only when the keeper finishes a step.
+const DAY1 = ['letter', 'stash', 'waking', 'repair', 'hall', 'craft', 'place', 'guest1', 'guests', 'wrap'];
+const CLOCK = { letter: 0.262, stash: 0.262, waking: 0.268, repair: 0.285, hall: 0.32, craft: 0.37, place: 0.41, guest1: 0.46, guests: 0.53, wrap: 0.6 };
+const S = (text) => ({ name: '炭炭', text });
+const W = (text) => ({ name: '白鲸灵', text });
+const HUT_DOOR = new THREE.Vector3(SHOP_POS.x, DECK.h + 1.9, SHOP_POS.z + 3.1);
 export class Tutorial {
   constructor(game) {
     this.game = game;
-    this.woodPicked = 0;
-    this.lit = false;
+    this.pending = [];
+    this.checkT = 0;
   }
 
-  get st() {
-    return this.game.state;
+  get step() {
+    return this.game.state.tut;
   }
 
-  reset() {
-    this.woodPicked = 0;
-    this.lit = this.st.day > 1 || this.st.oil >= LIGHTHOUSE[1].need;
+  set(step) {
+    this.game.state.tut = step;
+    this.game.markDirty();
   }
 
-  holdMorning() {
-    return this.st.day === 1 && !this.lit;
+  get day1() {
+    return this.game.state.day === 1 && DAY1.includes(this.step);
   }
 
-  onPickup(it) {
-    if (it.kind === 'item' && it.id === 'wood') this.woodPicked++;
+  // While true the day phase does not run down.
+  holdDay() {
+    return this.day1 || this.step === 'whale';
   }
 
-  onFuel() {
-    if (this.st.day === 1 && !this.lit && this.st.oil >= LIGHTHOUSE[1].need) {
-      this.lit = true;
-      const g = this.game;
-      g.ui.dialog([
-        { name: '', text: '灯塔重新亮了起来。微弱，但确实亮着。' },
-        { name: '', text: '潮水马上要涨上来了，没捡完的东西会被冲走。抓紧再捡一些，然后回到食堂前的木台等客人。' },
-      ]);
-      g.phaseT = Math.max(g.phaseT, g.phaseDur - 15);
+  dayClock() {
+    return this.day1 ? CLOCK[this.step] : null;
+  }
+
+  dayProgress() {
+    if (this.day1) return DAY1.indexOf(this.step) / DAY1.length;
+    if (this.step === 'whale' && this.game.state.phase === 'day') return 0;
+    return null;
+  }
+
+  phaseName() {
+    if (!this.day1) return '';
+    const i = DAY1.indexOf(this.step);
+    if (i <= 3) return '清晨 · 上岛';
+    if (i <= 6) return '上午 · 开张准备';
+    return '白天 · 涨潮营业';
+  }
+
+  // Only tables may be made until the two needed for the first guests exist.
+  craftLocked(type) {
+    return this.step === 'craft' && type !== 'table';
+  }
+
+  // Timber is spoken for until the hall and its tables are standing.
+  fuelLocked() {
+    return ['hall', 'craft', 'place'].includes(this.step);
+  }
+
+  tablesOwned() {
+    const g = this.game;
+    return (g.state.furniture.table || 0) + this.tablesPlaced();
+  }
+
+  tablesPlaced() {
+    return this.game.state.buildings.filter((b) => b.type === 'table').length;
+  }
+
+  // ------------------------------------------------------------ story beats
+  begin() {
+    const g = this.game;
+    this.pending = [];
+    this.set('letter');
+    g.audio.play('page');
+    g.ui.modal(`<div class="seal-dot">${icon('lighthouse')}</div>
+      <div class="to">小五：</div>
+      <p>岛上的灯塔下面，我给你留了一些作为守塔人需要的东西。</p>
+      <p>你去找到它们，然后你就知道，你需要做些什么了。</p>
+      <div class="from">——妈妈</div>
+      <div class="btns"><button class="primary" data-act="letter">把信收好</button></div>`, 'letter');
+  }
+
+  onLetterClosed() {
+    this.set('stash');
+  }
+
+  onStash() {
+    const g = this.game;
+    const st = g.state;
+    if (this.step !== 'stash' && this.step !== 'letter') return;
+    this.set('waking');
+    g.audio.play('yawn');
+    g.world.stash.open();
+    g.stove.wake();
+    g.ui.dialog([
+      S('呼啊——谁呀，一大早的，吵我睡觉……'),
+      S('等等。这条红围巾……这副呆呆的表情……小五？！'),
+      S('你终于来啦！我在这只箱子上，都快睡成一块真的炭了！'),
+      S('我是炭炭，住在炉子里的炉灵。你妈妈让我在这儿等你——往后做饭、盖房子，都包在我身上。'),
+      S('箱子里是她留给你的家当：木头、铁、铜、石头，还有一点吃的。喏，都拿好。'),
+    ], () => {
+      for (const id in STARTER) addItem(st, id, 0, STARTER[id]);
+      st.flags.stash = true;
+      g.audio.play('notify');
+      const p = g.player.pos.clone().setY(g.player.pos.y + 1.6);
+      ['wood', 'iron', 'copper', 'stone'].forEach((id, i) => setTimeout(() => g.ui.floatText(p, `+${STARTER[id]} ${ITEMS[id].name}`, '#fff8e8', false, id), i * 260));
+      g.ui.banner('收下了妈妈留下的家当', 'gift', '木头、铁、铜、石头，还有一点食材', 4.5);
+      g.ui.dialog([S('那就先干正事——这座灯塔的灯，灭了太久啦。去塔门口，把它修好！')], () => this.set('repair'));
+      g.markDirty();
+    });
+  }
+
+  onRepair() {
+    const g = this.game;
+    g.ui.dialog([
+      S('亮了亮了！你看——海那边的家伙们，肯定也看见了。'),
+      S('灯一亮，妖怪们就知道这里又有人守着了，它们会来做客的。可你瞧瞧这岛上，光秃秃的，连个坐的地方都没有！'),
+      S('按 C 打开我，翻到「建造」那一页，把交界食堂盖起来。放心，力气活儿我来。'),
+    ], () => this.set('hall'));
+  }
+
+  onHallBuilt() {
+    const g = this.game;
+    g.ui.dialog([
+      S('锵锵——！怎么样，这可是炉灵的看家本事～'),
+      S('不过食堂里还空着呢。再到「建造」页做两张食台，做好的东西会先放进你的背包。'),
+    ], () => {
+      this.set('craft');
+      this.onCraft();
+    });
+  }
+
+  onCraft() {
+    if (this.step === 'craft' && this.tablesOwned() >= 2) {
+      this.set('place');
+      this.onPlace();
     }
   }
 
-  onServed() {}
+  onPlace() {
+    const g = this.game;
+    if (this.step !== 'place' || this.tablesPlaced() < 2) return;
+    this.set('guest1');
+    g.build.stop();
+    g.ui.dialog([
+      S('像模像样了嘛！'),
+      S('嘘——你闻，潮水的味道变了。有客人循着灯光来了！'),
+    ], () => this.queueGuest('jelly', ['skewer'], 0.5));
+  }
 
-  onBuild() {}
+  queueGuest(type, orders, delay) {
+    this.pending.push({ type, orders, delay });
+  }
 
+  onGuestArrive(gu) {
+    const g = this.game;
+    if (gu.typeId === 'whale' && this.step === 'whale') {
+      g.state.flags.metWhale = true;
+      g.audio.play('big');
+      this.whaleShot(gu);
+      g.ui.dialog([
+        W('哇——小五！是小五吧？你来啦！'),
+        W('还记得我吗？小时候我们见过的。那时候你才那么小一只，站在礁石上冲我挥手，还没有我的一片鳍高呢。'),
+        W('现在都长这么大啦……灯塔也重新亮了。真好，真好。'),
+        W('那就像从前一样——给我来一碗海带花蛤汤，再加一串烤鱼吧。'),
+      ], () => (g.cine = null));
+    }
+  }
+
+  // Frames the big guest across the deck while it talks. The camera stands east of the hall, clear of its roof and of the tower.
+  whaleShot(gu) {
+    const g = this.game;
+    const p = g.player.pos;
+    g.player.facing = Math.atan2(gu.target.x - p.x, gu.target.z - p.z);
+    g.cine = { target: new THREE.Vector3(gu.target.x, gu.target.y - 1.1, gu.target.z - 0.6), yaw: Math.PI - 0.66, pitch: 0.17, dist: 12.8, orbit: -0.01 };
+  }
+
+  // A small guest has finished a dish.
+  onServed() {
+    const g = this.game;
+    const st = g.state;
+    if (this.step === 'guest1') {
+      this.set('guests');
+      st.flags.favorTold = true;
+      g.ui.dialog([
+        S('看到那颗爱心了吗？妖怪吃开心了，可不给钱——它们给的是「好感」。'),
+        S('钱在这片海上没什么用。好感才是好东西：今天攒的好感越多，明天退潮的时候，潮水给你留下的东西就越多。'),
+        S('又有客人来了，后面还跟着一位。招待完它们，今天就收工！'),
+      ], () => {
+        this.queueGuest('puffer', ['soup'], 0.5);
+        this.queueGuest('jelly', ['skewer'], 7);
+      });
+    } else if (this.step === 'guests' && st.stats.served >= 3) {
+      this.set('wrap');
+      g.ui.dialog([
+        S('收工——才怪！你看海那边，退潮啦！'),
+        S('赶在天黑之前，去沙滩上把有用的东西都捡回来。走到东西旁边按 E 就行，按住不放能一路捡过去。'),
+        S('捡到的木头和萤藻还能拿去灯塔添灯油。今晚的油是够的，明后天就得靠你自己攒啦。'),
+      ], () => {
+        this.set('ebb1');
+        g.startPhase('ebb');
+      });
+    }
+  }
+
+  // Returns true when the tutorial tells the story of this visit itself.
+  onBigDone(gu, rw) {
+    const g = this.game;
+    if (this.step !== 'whale' || gu.typeId !== 'whale') return false;
+    g.audio.play('upgrade');
+    this.whaleShot(gu);
+    g.ui.dialog([
+      W('嗯——就是这个味道。和你妈妈做的，一模一样。'),
+      W(`这个你收好：「${TOKENS[rw.token].name}」。它很珍贵，只有我们大妖身上才有。`),
+      W('用它可以让灯塔进化。灯照得更远，就会有更多妖怪知道你这里开张了，愿意过来坐一坐。'),
+      W('而且，更亮的灯会把更深处的东西引上岸。退潮之后，你能捡到以前见不到的稀罕东西。'),
+      W('灯要一直亮着啊，小五。下次大潮，我再来。'),
+    ], () => (g.cine = null));
+    g.ui.dialog([
+      { name: '', text: `获得了「${TOKENS[rw.token].name}」，还有白鲸灵的 ${rw.favor} 点好感。` },
+      S('记住咯，就两件事——'),
+      S('好感，决定退潮后东西的「多少」；灯塔的等级，决定东西的「稀有」。灯塔没升级之前，稀罕货是不会上岸的。'),
+      S('等木头和铁件攒够了，就带着鳞片去灯塔把它升上去！好啦，小客人们也该到了——开张！'),
+    ], () => {
+      this.set('done');
+      g.state.flags.tutorialDone = true;
+    });
+    return true;
+  }
+
+  onDayStart() {
+    const g = this.game;
+    const st = g.state;
+    if (st.day === 2 && ['ebb1', 'night1', 'whale'].includes(this.step)) {
+      this.set('whale');
+      g.ui.banner('第 2 天 · 大潮', 'big', '海水涨得比平时高得多', 5);
+      g.ui.dialog([
+        S('早上好，小五！你看海——今天是大潮，水涨得比昨天高多啦。'),
+        S('大潮的日子，会有「大妖怪」顺着潮水来做客。它们可不是普通客人，得好好招待，听见没？'),
+      ]);
+      return true;
+    }
+    if (st.day > 2 && this.step !== 'done') this.set('done');
+    return false;
+  }
+
+  onNight(quiet) {
+    const g = this.game;
+    if (this.step !== 'ebb1') return false;
+    this.set('night1');
+    if (quiet) {
+      g.ui.dialog([
+        S('天黑啦。灯油够用，今晚会很太平。'),
+        S('回小屋睡觉吧，走到门口按 E。要是不困……陪我看会儿海也行，天总会亮的。'),
+      ]);
+    }
+    return true;
+  }
+
+  // Never let the scripted guests starve the player out: the spirit keeps a secret pantry.
+  rescue(gu) {
+    const g = this.game;
+    const st = g.state;
+    const id = gu.order;
+    const r = RECIPES[id];
+    if (!r || dishCount(st, id) > 0 || canAfford(st, r.need)) return;
+    if (g.stove.current?.id === id || g.stove.queue.some((q) => q.id === id)) return;
+    for (const k in r.need) addItem(st, k, 0, r.need[k]);
+    g.markDirty();
+    g.ui.dialog([S(`哎呀，做「${r.name}」的食材不够了？……好吧好吧，我肚子里还藏着一点私货，先拿去用！`)]);
+  }
+
+  update(dt) {
+    const g = this.game;
+    for (let i = this.pending.length - 1; i >= 0; i--) {
+      const p = this.pending[i];
+      p.delay -= dt;
+      if (p.delay > 0) continue;
+      const gu = g.restaurant.spawn(p.type, { orders: p.orders, patience: 9999, dist: 30, scripted: true });
+      if (gu) this.pending.splice(i, 1);
+      else p.delay = 1;
+    }
+    this.checkT -= dt;
+    if (this.checkT <= 0) {
+      this.checkT = 1.5;
+      if (this.step !== 'done') {
+        for (const gu of g.restaurant.guests) if (gu.scripted && gu.waiting) this.rescue(gu);
+      }
+    }
+  }
+
+  // ------------------------------------------------------------ what the spirit is saying right now
   objective() {
     const g = this.game;
-    const st = this.st;
-    const need = LIGHTHOUSE[st.lhLevel].need;
-    if (st.day === 1) {
-      if (st.phase === 'morning') {
-        if (!this.lit && this.woodPicked < 2 && itemCount(st, 'wood') < 2) return `灯塔的灯快灭了。去沙滩上捡些漂流木（${Math.min(2, itemCount(st, 'wood'))}/2）`;
-        if (!this.lit) return '回到灯塔门口按 F，把漂流木添进灯里（今晚需要 3 灯油）';
-        return '潮水要涨了，抓紧再捡一些东西';
-      }
-      if (st.phase === 'day') {
-        const waiting = g.restaurant.guests.find((gu) => gu.waiting);
-        if (st.stats.served === 0) {
-          if (!waiting) return '有妖怪循着灯光来了……在木台上等等它';
-          if (dishCount(st, waiting.order) === 0) return `按 C 打开随身炉，做一份「${this.recipeName(waiting.order)}」`;
-          return '走到客人身边，按 F 上菜';
+    const st = g.state;
+    const lh = g.world.lighthouse;
+    const door = this._door || (this._door = lh.doorWorld.clone().setY(lh.doorWorld.y + 2.2));
+    switch (this.step) {
+      case 'letter':
+      case 'stash':
+        return { who: 'letter', text: '去岛上的灯塔下面，找到妈妈留下的东西。', target: g.world.stash.anchor };
+      case 'waking':
+        return { who: 'spirit', text: '' };
+      case 'repair':
+        return { who: 'spirit', text: '灯塔的灯灭太久啦。去塔门口，按 E 把它修好！', target: door };
+      case 'hall':
+        return { who: 'spirit', text: '按 C 打开我，在「建造」页把交界食堂盖起来！' };
+      case 'craft':
+        return { who: 'spirit', text: `在「建造」页做两张食台。（${Math.min(2, this.tablesOwned())}/2）` };
+      case 'place':
+        if (!g.build.mode) return { who: 'spirit', voiced: true, text: '做好啦！点一下背包里的食台，把它们摆到木台上。', tail: `（${this.tablesPlaced()}/2）` };
+        return { who: 'spirit', text: `在木台的格子上点左键放下，R 可以转方向。（${this.tablesPlaced()}/2）` };
+      case 'guest1':
+      case 'guests': {
+        if (this.pending.length && !g.build.seats().length) return { who: 'spirit', text: '食台都收起来啦？客人没地方坐，快摆一张回去！' };
+        const waiting = g.restaurant.guests.filter((x) => x.waiting);
+        const gu = waiting.find((x) => dishCount(st, x.order) > 0) || waiting[0];
+        if (gu) {
+          const r = RECIPES[gu.order];
+          const at = gu.pos.clone().setY(gu.pos.y + 1.2);
+          // The marker only helps from far away; up close the guest's own order bubble says it all.
+          if (dishCount(st, gu.order) > 0) return { who: 'spirit', voiced: true, text: `「${r.name}」做好啦！走到${gu.def.name}身边，按 E 端给它。`, target: at, near: 13 };
+          if (g.stove.current || g.stove.queue.length) return { who: 'spirit', text: '火候正好，再等一小会儿……' };
+          return { who: 'spirit', voiced: true, text: `${gu.def.name}想吃「${r.name}」。按 C 打开我，在「做菜」页开火。`, target: at, near: 13 };
         }
-        return '继续招待客人。有空时去灯塔多添些灯油，晚上才不会变暗';
+        if (g.restaurant.guests.some((x) => x.state === 'eat')) return { who: 'spirit', text: '嘘，让它慢慢吃。' };
+        return { who: 'spirit', text: this.step === 'guest1' ? '客人正往这边来呢。' : '下一位客人马上就到。' };
       }
-      if (st.phase === 'dusk') return st.oil >= need ? '黄昏了。按 B 可以建造食台和装饰；准备好了就点右上角「入夜」' : `灯油不够（${st.oil}/${need}），去灯塔添油，否则夜里会有东西上岸捣乱`;
-      return '';
+      case 'wrap':
+        return { who: 'spirit', text: '' };
+      case 'ebb1': {
+        const it = g.tide.nearest(g.player.pos, 200);
+        return { who: 'spirit', text: '退潮啦！天黑前把沙滩上的东西捡回来。走到旁边按 E，按住能一路捡。', target: it ? it.pos.clone().setY(it.pos.y + 1) : null };
+      }
+      case 'night1':
+        return { who: 'spirit', text: '天黑了。回小屋睡觉吧，走到门口按 E。', target: HUT_DOOR };
+      case 'whale': {
+        const whale = g.restaurant.guests.find((x) => x.big);
+        if (!whale) return { who: 'spirit', text: '今天是大潮，大妖怪就要到了。' };
+        if (whale.waiting) {
+          const r = RECIPES[whale.order];
+          return dishCount(st, whale.order) > 0
+            ? { who: 'spirit', text: `「${r.name}」做好了，走到白鲸灵跟前，按 E 端给它。`, target: whale.interactPos().clone().setY(DECK.h + 1.4), near: 5 }
+            : { who: 'spirit', text: `白鲸灵想吃「${r.name}」。按 C 开炉。` };
+        }
+        if (whale.state === 'arrive') return { who: 'spirit', text: '快看海上——有个大家伙顺着潮水过来了！' };
+        return { who: 'spirit', text: '好好招待白鲸灵，它可是看着你长大的。' };
+      }
+      default:
+        return this.idleHint(door);
     }
-    if (st.phase === 'morning') {
-      if (isBigTideDay(st.day)) return '今天是大潮！东西更多更好，大妖会上岛，先多做几道菜备着';
-      if (isMerchantDay(st.day)) return '今天会有人类商船靠岸，宝贝可以拿去交换';
-      return '退潮了，去沙滩赶海';
-    }
-    if (st.phase === 'day') {
-      if (st.tokens.whaleScale && st.lhLevel === 1) return '你有了鲸歌之鳞！去灯塔门口按 F 升级灯塔';
-      if (st.tokens.dragonTear && st.lhLevel === 2) return '你有了龙泪珠！去灯塔门口按 F 升级灯塔';
-      if (g.merchant.present && Object.values(st.treasures).some((n) => n > 0)) return '行商在码头尽头，去用宝贝换东西吧';
-      return '招待客人，空闲时添灯油、建造';
-    }
-    if (st.phase === 'dusk') return st.oil >= need ? '黄昏了，可以建造和升级；准备好了点「入夜」' : `灯油不够（${st.oil}/${need}）。不添油的话，今晚灯会变暗`;
-    return '';
   }
 
-  recipeName(id) {
-    return this.game.recipes[id]?.name || '';
+  idleHint(door) {
+    const g = this.game;
+    const st = g.state;
+    const lh = LIGHTHOUSE[st.lhLevel];
+    const next = LIGHTHOUSE[st.lhLevel + 1];
+    if (st.phase === 'night') {
+      if (g.night.mode === 'raid') return { who: 'spirit', text: '黑潮上岸了！靠近它们，挥灯把它们赶回海里！' };
+      if (g.night.mode === 'quiet') return { who: 'spirit', text: '今夜平安。回小屋睡一觉，或者等天亮。', target: HUT_DOOR };
+      if (g.night.mode === 'sleep') return { who: 'spirit', text: '灯暗着呢……但愿黑潮手下留情。' };
+      return { who: 'spirit', text: `灯油不够！今晚还差 ${Math.max(0, lh.need - st.oil)}。` };
+    }
+    if (next && st.tokens[next.cost.token] && canAfford(st, next.cost)) return { who: 'spirit', voiced: true, text: '材料齐啦！快去灯塔，把它升上去！', target: door };
+    if (st.phase === 'ebb') {
+      if (st.oil < lh.need) return { who: 'spirit', voiced: true, text: `今晚的灯油还差 ${lh.need - st.oil}！把木头或萤藻拿去灯塔添上，不然黑潮要上岸了。`, target: door };
+      return { who: 'spirit', text: '退潮啦，天黑前把沙滩上的东西捡回来。' };
+    }
+    const big = g.restaurant.guests.find((x) => x.big && x.state !== 'leave');
+    if (big) return { who: 'spirit', text: `${big.def.name}来了！先把它招待好，小客人们会等一等的。` };
+    if (isBigTideDay(st.day) && g.restaurant.bigAt > 0) return { who: 'spirit', text: '今天是大潮，大妖怪就要到了。' };
+    if (g.merchant.present) return { who: 'spirit', text: '人类的商船靠岸了，行商在码头尽头等着呢。' };
+    if (isMerchantDay(st.day) && g.merchantAt > 0) return { who: 'spirit', text: '听说今天会有人类的商船经过。' };
+    return { who: 'spirit', text: '涨潮营业中。客人头上是它想吃的菜，按 C 开炉。' };
   }
 }

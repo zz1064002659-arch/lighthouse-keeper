@@ -74,8 +74,11 @@ export function onDock(x, z) {
   return x > DOCK.x0 - 1 && x < DOCK.x1 + 0.6 && Math.abs(z - DOCK.z) < DOCK.w / 2;
 }
 
+// The deck only exists once the keeper has raised the hall.
+DECK.built = true;
+
 export function groundAt(x, z) {
-  if (onDeck(x, z)) return DECK.h;
+  if (DECK.built && onDeck(x, z)) return DECK.h;
   const h = heightAt(x, z);
   if (onDock(x, z)) return Math.max(h, DOCK.h);
   return h;

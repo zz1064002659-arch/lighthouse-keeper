@@ -1,27 +1,30 @@
-const SAVE_KEY = 'lighthouse-keeper-save-v1';
+const SAVE_KEY = 'lighthouse-keeper-save-v2';
 
 export function newState() {
   return {
     day: 1,
-    phase: 'morning',
-    coins: 10,
+    phase: 'day',
+    tut: 'letter',
+    coins: 0,
+    favor: 0,
+    favorYesterday: 0,
     oil: 0,
     lhLevel: 1,
     items: {},
     dishes: {},
+    furniture: {},
     treasures: {},
     tokens: {},
     tools: { robot: false, pot: false, net: false, bell: false },
-    buildings: [
-      { type: 'table', col: 2, row: 3, rot: 2 },
-      { type: 'table', col: 4, row: 3, rot: 2 },
-      { type: 'lanternPost', col: 0, row: 4, rot: 0 },
-    ],
+    buildings: [],
     gifts: [],
     stolen: [],
-    flags: { tutorial: 0, metMerchant: false, finished: false },
-    stats: { served: 0, earned: 0 },
-    log: { earned: 0, served: 0, lost: [] },
+    flags: {
+      stash: false, repaired: false, restaurant: false, favorTold: false,
+      metWhale: false, metMerchant: false, tutorialDone: false, finished: false,
+    },
+    stats: { served: 0, favor: 0 },
+    log: { favor: 0, served: 0, lost: [] },
   };
 }
 
@@ -105,7 +108,8 @@ export function load() {
     const raw = localStorage.getItem(SAVE_KEY);
     if (!raw) return null;
     const st = JSON.parse(raw);
-    return { ...newState(), ...st };
+    const base = newState();
+    return { ...base, ...st, flags: { ...base.flags, ...st.flags }, tools: { ...base.tools, ...st.tools } };
   } catch (e) {
     return null;
   }

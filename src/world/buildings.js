@@ -328,8 +328,10 @@ export function makeLighthouse() {
     setLight(power, night, time) {
       const flicker = power < 0.6 ? 0.85 + Math.sin(time * 13) * 0.08 + Math.sin(time * 31) * 0.05 : 1;
       const p = power * flicker;
-      lampMat.emissiveIntensity = 0.4 + p * (1 + night * 5);
-      glassMat.emissiveIntensity = 0.2 + p * night * 1.6;
+      // A lamp that has never been mended (power 0) is completely dark.
+      const alive = Math.min(1, power * 12);
+      lampMat.emissiveIntensity = 0.4 * alive + p * (1 + night * 5);
+      glassMat.emissiveIntensity = 0.2 * alive + p * night * 1.6;
       beamMat.uniforms.uOpacity.value = night * p * 0.55;
       beams.visible = night > 0.02 && p > 0.02;
       light.intensity = night * p * 60;
@@ -493,7 +495,7 @@ export function makeShop() {
   for (const s of [-1, 1]) put(S(0.013, 6, 5), smooth('#2a1c1c'), s * 0.035, 0.275, 0.092, cat).userData.noOutline = true;
 
   const shoji = shojiTexture();
-  const winMat = glow(new THREE.MeshStandardMaterial({ map: shoji, emissiveMap: shoji, emissive: '#ffb64d', roughness: 0.8 }), 1.5, 0.12);
+  const winMat = glow(new THREE.MeshStandardMaterial({ map: shoji, emissiveMap: shoji, emissive: '#ffb64d', roughness: 0.8 }), 0.9, 0.12);
   for (const s of [-1, 1]) {
     put(box(1.7, 1.25, 0.1), wood, s * 2.2, 2.15, 1.9, g);
     put(new THREE.PlaneGeometry(1.5, 1.05), winMat, s * 2.2, 2.15, 1.96, g).castShadow = false;
@@ -529,7 +531,7 @@ export function makeShop() {
   put(box(2.9, 0.74, 0.08), wood, 0, 2.99, 2.02, g);
   put(box(2.7, 0.58, 0.06), new THREE.MeshStandardMaterial({ map: signTex, roughness: 0.8 }), 0, 2.99, 2.07, g).userData.noOutline = true;
 
-  const lanternMat = glow(new THREE.MeshStandardMaterial({ color: '#e8553a', emissive: '#ff6a3d', roughness: 0.6 }), 2.4, 0.18);
+  const lanternMat = glow(new THREE.MeshStandardMaterial({ color: '#e8553a', emissive: '#ff6a3d', roughness: 0.6 }), 1.5, 0.18);
   const lanterns = [];
   for (const s of [-1, 1]) {
     put(box(0.08, 0.08, 0.7), wood, s * 1.55, 2.85, 2.25, g);
@@ -589,7 +591,7 @@ export function makeShop() {
       noren.forEach((p, i) => (p.rotation.x = Math.sin(t * 1.6 + i) * 0.09));
       lanterns.forEach((l, i) => (l.rotation.z = Math.sin(t * 1.2 + i * 2) * 0.07));
       paw.rotation.x = -0.4 + Math.sin(t * 3) * 0.5;
-      lampLight.intensity = night * 14;
+      lampLight.intensity = night * 8;
       puffs.forEach((m, i) => {
         const k = (t * 0.16 + i / puffs.length) % 1;
         m.position.set(cx + k * 1.4 + Math.sin(k * 6 + i) * 0.2, smokeTop + k * 3.0, cz + Math.cos(k * 5 + i * 2) * 0.15);

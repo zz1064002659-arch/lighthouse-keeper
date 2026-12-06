@@ -27,21 +27,9 @@ export class Robot {
     if (!g.state.tools.robot) return;
     this.m.root.visible = true;
     this.t += dt;
-    const working = g.state.phase === 'morning';
+    const working = g.state.phase === 'ebb';
     if (working) {
-      if (!this.target || this.target.flying || !g.tide.items.includes(this.target)) {
-        let best = null;
-        let bd = Infinity;
-        for (const it of g.tide.items) {
-          if (it.flying) continue;
-          const d = it.pos.distanceTo(this.pos);
-          if (d < bd) {
-            bd = d;
-            best = it;
-          }
-        }
-        this.target = best;
-      }
+      if (!this.target || this.target.flying || !g.tide.items.includes(this.target)) this.target = g.tide.nearest(this.pos, 200);
     } else {
       this.target = null;
     }

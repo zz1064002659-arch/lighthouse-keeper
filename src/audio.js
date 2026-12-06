@@ -1,5 +1,6 @@
 const DAY_SCALE = [293.66, 329.63, 369.99, 440.0, 493.88, 587.33, 659.25, 739.99, 880.0];
 const NIGHT_SCALE = [220.0, 246.94, 293.66, 329.63, 369.99, 440.0, 493.88];
+const PENTA = [293.66, 329.63, 369.99, 440.0, 493.88, 587.33, 659.25, 739.99, 880.0, 987.77, 1174.66, 1318.5];
 
 export class AudioFX {
   constructor() {
@@ -110,7 +111,7 @@ export class AudioFX {
     src.start();
   }
 
-  play(name) {
+  play(name, arg) {
     switch (name) {
       case 'pickup':
         this.tone(880, 0.12, 'triangle', 0.07, 0, false);
@@ -167,6 +168,34 @@ export class AudioFX {
         break;
       case 'click':
         this.tone(1200, 0.05, 'sine', 0.04, 0, false);
+        break;
+      case 'blip':
+        // Typing chirp for dialog; arg picks the speaker's register.
+        this.tone((arg || 620) * (0.94 + Math.random() * 0.14), 0.05, 'triangle', 0.035, 0, false);
+        break;
+      case 'tick':
+        // One block snapping into place; arg 0..1 walks up a pentatonic ladder.
+        this.tone(PENTA[Math.min(PENTA.length - 1, Math.floor((arg || 0) * PENTA.length))], 0.16, 'triangle', 0.06, 0, false);
+        this.tone(90, 0.07, 'sine', 0.1, 0, false);
+        break;
+      case 'magic':
+        [392, 523, 659, 784, 988].forEach((f, i) => this.tone(f, 1.4, 'sine', 0.05, i * 0.07));
+        this.noise(0.9, 0.04, 5200);
+        break;
+      case 'ignite':
+        this.noise(0.7, 0.16, 500);
+        [196, 294, 392, 587].forEach((f, i) => this.tone(f, 2.4, 'sine', 0.1, 0.15 + i * 0.16));
+        break;
+      case 'page':
+        this.noise(0.22, 0.07, 3800);
+        break;
+      case 'favor':
+        this.tone(988, 0.16, 'sine', 0.07, 0, false);
+        this.tone(1319, 0.3, 'sine', 0.07, 0.09);
+        break;
+      case 'yawn':
+        this.tone(520, 0.5, 'sine', 0.05, 0, false);
+        this.tone(390, 0.6, 'sine', 0.05, 0.25, false);
         break;
       default:
         break;

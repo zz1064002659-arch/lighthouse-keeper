@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { ITEMS, TIDE, TIDE_WEIGHTS, QUALITY, isBigTideDay, BUILDINGS } from '../data.js';
+import { ITEMS, TIDE, TIDE_WEIGHTS, QUALITY, isBigTideDay, BUILDINGS, favorBonus } from '../data.js';
 import { beachPoint, heightAt, WRECK_POS } from '../world/terrain.js';
 import { makeTideItem } from '../models/items.js';
 import { pickWeighted, rand, pick } from '../util.js';
@@ -41,7 +41,8 @@ export class TideSystem {
     this.items = [];
   }
 
-  spawnMorning() {
+  // What the evening ebb leaves behind. How much: yesterday's favour. How rare: the lighthouse level.
+  spawnEbb() {
     const g = this.game;
     const st = g.state;
     this.clear();
@@ -50,7 +51,8 @@ export class TideSystem {
     let count = TIDE.baseCount + (st.lhLevel - 1) * TIDE.perLevel;
     if (big) count *= TIDE.bigTideMult;
     if (st.tools.net) count *= TIDE.netMult;
-    count = Math.round(count);
+    this.bonus = favorBonus(st.favorYesterday);
+    count = Math.round(count) + this.bonus;
     const weights = TIDE_WEIGHTS[st.lhLevel];
     for (let i = 0; i < count; i++) {
       const id = pickWeighted(weights);
@@ -67,9 +69,10 @@ export class TideSystem {
       }
     }
     if (st.day === 1) {
+      // The first ebb always leaves what tomorrow's big guest will ask for, right below the hall.
       const base = Math.atan2(8.5, 2);
-      const guaranteed = ['wood', 'wood', 'wood', 'fish', 'fish', 'fish', 'kelp', 'kelp', 'clam', 'clam', 'algae', 'wood'];
-      guaranteed.forEach((id, i) => this.place('item', id, i === 4 ? 1 : 0, base + (i - 6) * 0.07, 0.15 + (i % 3) * 0.3));
+      const guaranteed = ['wood', 'wood', 'wood', 'fish', 'fish', 'fish', 'kelp', 'kelp', 'clam', 'clam', 'algae', 'wood', 'iron', 'algae'];
+      guaranteed.forEach((id, i) => this.place('item', id, i === 4 ? 1 : 0, base + (i - 7) * 0.07, 0.12 + (i % 3) * 0.3));
     }
     for (const gift of st.gifts) this.place('gift', gift.itemId, 0, rand(0, Math.PI * 2), rand(0, 0.5), gift);
     st.gifts = [];
@@ -108,9 +111,8 @@ export class TideSystem {
         p.items.forEach((x) => addItem(st, x.id, x.q, x.n));
         g.ui.banner('潮水把昨晚被偷走的食材冲回来了！', 'info');
       } else if (p.kind === 'building') {
-        const cost = BUILDINGS[p.type].cost;
-        for (const k in cost) addItem(st, k, 0, cost[k]);
-        g.ui.banner(`潮水冲回了被偷走的「${BUILDINGS[p.type].name}」的材料`, 'info');
+        st.furniture[p.type] = (st.furniture[p.type] || 0) + 1;
+        g.ui.banner(`潮水把被偷走的「${BUILDINGS[p.type].name}」冲回来了`, 'info', '它回到了背包里，可以重新摆上');
       } else if (p.kind === 'coins') {
         st.coins += p.n;
         g.ui.banner(`潮水冲回了 ${p.n} 灵贝`, 'info');
@@ -118,7 +120,24 @@ export class TideSystem {
       g.audio.play('pickup');
     }
     g.markDirty();
-    g.tutorial.onPickup(it);
+  }
+
+  // The closest find the keeper could pick up right now (dry and not already on its way).
+  nearest(pos, range = 1.9) {
+    const level = this.game.waterLevel;
+    let best = null;
+    let bd = range * range;
+    for (const it of this.items) {
+      if (it.flying || level > it.base + 0.12) continue;
+      const dx = pos.x - it.pos.x;
+      const dz = pos.z - it.pos.z;
+      const d = dx * dx + dz * dz;
+      if (d < bd) {
+        bd = d;
+        best = it;
+      }
+    }
+    return best;
   }
 
   update(dt, t) {
@@ -126,7 +145,6 @@ export class TideSystem {
     const level = g.waterLevel;
     const rising = level > (this.prevLevel ?? level) + 1e-6;
     this.prevLevel = level;
-    const player = g.player;
     for (let i = this.items.length - 1; i >= 0; i--) {
       const it = this.items[i];
       if (it.flying) {
@@ -165,9 +183,6 @@ export class TideSystem {
       it.mesh.position.y = it.base + 0.02 + Math.max(0, Math.sin(t * 2 + it.phase)) * 0.04;
       if (it.mesh.userData.beam) it.mesh.userData.beam.material.opacity = 0.3 + Math.sin(t * 3 + it.phase) * 0.12;
       if (it.kind !== 'item') it.mesh.rotation.y += dt * 0.8;
-      const dx = player.pos.x - it.pos.x;
-      const dz = player.pos.z - it.pos.z;
-      if (dx * dx + dz * dz < 1.6) this.pickup(it, player);
     }
   }
 

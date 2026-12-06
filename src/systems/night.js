@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { NIGHT, LIGHTHOUSE, BUILDINGS, ITEMS, QUALITY } from '../data.js';
+import { NIGHT, LIGHTHOUSE, BUILDINGS, ITEMS, QUALITY, PHASES } from '../data.js';
 import { makeRaiderModel } from '../models/characters.js';
 import { makeBuilding } from '../models/items.js';
 import { beachPoint, groundAt, heightAt } from '../world/terrain.js';
@@ -59,7 +59,6 @@ class Raider {
     if (this.carrying) this.dropCarry(true);
     const coins = Math.floor(rand(2, 5));
     g.state.coins += coins;
-    g.state.log.earned += coins;
     let extra = '';
     if (Math.random() < 0.35) {
       addItem(g.state, 'algae', 1, 1);
@@ -266,10 +265,17 @@ export class NightSystem {
       st.oil -= need;
       this.power = 1;
       this.mode = 'quiet';
-      this.timer = 9;
+      this.timer = PHASES.night.dur;
       return 'quiet';
     }
     return 'choice';
+  }
+
+  reset() {
+    for (const r of this.raiders) r.dispose();
+    this.raiders = [];
+    this.mode = null;
+    this.power = 1;
   }
 
   raiderCount() {

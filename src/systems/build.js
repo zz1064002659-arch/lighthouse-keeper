@@ -2,7 +2,6 @@ import * as THREE from 'three';
 import { BUILDINGS } from '../data.js';
 import { DECK } from '../world/terrain.js';
 import { makeBuilding } from '../models/items.js';
-import { canAfford, pay, addItem } from '../state.js';
 
 export class BuildSystem {
   constructor(game) {
@@ -66,8 +65,16 @@ export class BuildSystem {
     return this.objs.filter((o) => !o.hidden).map((o) => ({ x: o.mesh.position.x, z: o.mesh.position.z, r: o.b.type === 'table' ? 0.5 : 0.35 }));
   }
 
+  stock(type) {
+    return this.game.state.furniture[type] || 0;
+  }
+
   start(type) {
     this.cancelGhost();
+    if (type !== 'remove' && !this.stock(type)) {
+      this.stop();
+      return;
+    }
     this.mode = type === 'remove' ? 'remove' : 'place';
     this.type = type === 'remove' ? null : type;
     if (this.mode === 'place') {
@@ -121,7 +128,7 @@ export class BuildSystem {
       if (inside) {
         this.ghost.position.copy(this.cellCenter(col, row));
         this.ghost.rotation.y = (this.rot * Math.PI) / 2;
-        const ok = !this.occupied(col, row) && canAfford(this.game.state, BUILDINGS[this.type].cost);
+        const ok = !this.occupied(col, row) && this.stock(this.type) > 0;
         this.ghost.traverse((o) => o.isMesh && o.material.color.set(ok ? '#7dff9a' : '#ff6a6a'));
       }
     }
@@ -133,31 +140,31 @@ export class BuildSystem {
     const { col, row } = this.hover;
     if (this.mode === 'place') {
       if (this.occupied(col, row)) return g.ui.toast('这一格已经有东西了');
-      const def = BUILDINGS[this.type];
-      if (!pay(g.state, def.cost)) {
+      if (!this.stock(this.type)) {
         g.audio.play('error');
-        return g.ui.toast('材料不够');
+        return this.stop();
       }
-      const b = { type: this.type, col, row, rot: this.rot };
+      const type = this.type;
+      g.state.furniture[type]--;
+      const b = { type, col, row, rot: this.rot };
       g.state.buildings.push(b);
       const obj = this.spawnMesh(b);
       obj.pop = 0.001;
       g.audio.play('build');
       g.fx.puff(obj.mesh.position.clone().setY(DECK.h + 0.3), '#f4e6c8', 10, 1.6, 0.6);
+      // Out of that piece: put the tool down.
+      if (!this.stock(type)) this.stop();
       g.markDirty();
-      g.tutorial.onBuild();
+      g.tutorial.onPlace();
     } else {
       const o = this.occupied(col, row);
       if (!o) return;
       if (g.restaurant.seatBusy(`${col},${row}`)) return g.ui.toast('有客人正坐在这里');
       this.removeObj(o);
-      const cost = BUILDINGS[o.b.type].cost;
-      for (const k in cost) {
-        const n = Math.floor(cost[k] / 2);
-        if (n > 0) addItem(g.state, k, 0, n);
-      }
+      g.state.furniture[o.b.type] = this.stock(o.b.type) + 1;
       g.audio.play('build');
-      g.ui.toast(`拆除了${BUILDINGS[o.b.type].name}，返还一半材料`);
+      g.ui.toast(`把${BUILDINGS[o.b.type].name}收回了背包`);
+      if (!this.objs.length) this.stop();
       g.markDirty();
     }
   }
