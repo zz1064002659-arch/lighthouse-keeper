@@ -12,7 +12,7 @@ class Raider {
     this.m = makeRaiderModel();
     this.delay = delay;
     const a = rand(0, Math.PI * 2);
-    const p = beachPoint(a, 0);
+    const p = beachPoint(a, 0, undefined, game.waterLevel - 0.25);
     this.spawn = p.clone();
     this.pos = p.clone();
     this.pos.y = game.waterLevel - 1.2;
@@ -69,7 +69,7 @@ class Raider {
       extra = ' · 沉船铁件';
     }
     g.night.defeated++;
-    g.ui.floatText(this.pos.clone().setY(this.pos.y + 1), `+${coins} 灵贝${extra}`, '#ffe08a', true);
+    g.ui.floatText(this.pos.clone().setY(this.pos.y + 1), `+${coins}${extra}`, '#ffe08a', true, 'coin');
     g.markDirty();
   }
 

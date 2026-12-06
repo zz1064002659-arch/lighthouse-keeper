@@ -7,12 +7,7 @@ export class Player {
   constructor(game) {
     this.game = game;
     this.m = makePlayerModel();
-    this.m.root.traverse((o) => {
-      if (o.isMesh && o.material.flatShading) {
-        o.material.flatShading = false;
-        o.material.needsUpdate = true;
-      }
-    });
+    this.blinkT = 0;
     game.scene.add(this.m.root);
     this.pos = new THREE.Vector3(2, 0, 8.5);
     this.pos.y = groundAt(this.pos.x, this.pos.z);
@@ -29,7 +24,7 @@ export class Player {
 
   blocked(x, z) {
     const g = this.game;
-    if (Math.hypot(x, z) > 34) return true;
+    if (Math.hypot(x, z) > 60) return true;
     const h = groundAt(x, z);
     if (h < g.waterLevel - 0.4 && !onDock(x, z)) return true;
     for (const o of g.obstacles()) {
@@ -108,6 +103,12 @@ export class Player {
     }
     m.lantern.rotation.x = -m.armR.rotation.x * 0.8;
     m.headG.rotation.y = Math.sin(this.walkT * 0.21) * 0.08;
+    m.headG.rotation.z = Math.sin(this.walkT) * 0.03 * sw;
+    m.scarfTail.rotation.x = -0.25 - sw * 0.7 + Math.sin(this.walkT * 0.9) * 0.12;
+    m.scarfTail.rotation.z = Math.sin(this.walkT * 0.6) * 0.15;
+    this.blinkT += dt;
+    const lid = this.blinkT % 3.4 > 3.28 ? 0.12 : 1;
+    for (const e of m.face.eyes) e.scale.y = lid;
   }
 
   setNight(night, raid) {
@@ -150,6 +151,8 @@ export class Stove {
     m.root.position.set(this.pos.x, gy + Math.abs(Math.sin(this.hop)) * 0.15, this.pos.z);
     m.root.rotation.y = angleDamp(m.root.rotation.y, player.facing, 6, dt);
     m.feet.forEach((f, i) => (f.position.y = 0.06 + Math.max(0, Math.sin(this.hop + i * Math.PI)) * 0.06));
+    const lid = (t * 0.27 + 0.4) % 1 > 0.96 ? 0.12 : 1;
+    for (const e of m.face.eyes) e.scale.y = lid;
 
     const cooking = !!this.current;
     m.flames.visible = cooking;

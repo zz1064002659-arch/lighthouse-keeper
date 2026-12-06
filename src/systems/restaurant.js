@@ -6,6 +6,7 @@ import { DECK, groundAt } from '../world/terrain.js';
 import { damp, rand, pick, angleDamp } from '../util.js';
 import { takeDish, dishCount } from '../state.js';
 import { makeGift } from './tide.js';
+import { icon } from '../ui/icons.js';
 
 const BIG_SPOT = new THREE.Vector3(DECK.cx, DECK.h + 3.3, DECK.z0 + DECK.d + 2.2);
 
@@ -85,7 +86,7 @@ class Guest {
     st.stats.served += 1;
     st.stats.earned += value;
     this.earned += value;
-    g.ui.floatText(this.pos.clone().setY(this.pos.y + 0.8), `+${value} 灵贝`, '#ffe08a', true);
+    g.ui.floatText(this.pos.clone().setY(this.pos.y + 0.8), `+${value}`, '#ffe08a', true, 'coin');
     g.audio.play('coin');
     g.fx.hearts(this.pos.clone().setY(this.pos.y + 0.5), this.servedQ + 2);
     if (this.dish) g.scene.remove(this.dish);
@@ -237,7 +238,7 @@ class Guest {
       const pct = Math.max(0, this.patience / this.patienceMax);
       const extra = this.big && this.orders.length > 1 ? `<span class="more">还要 ${this.orders.length - 1} 道</span>` : '';
       html += `<div class="order ${have ? 'ready' : ''} ${pct < 0.3 ? 'urgent' : ''}">
-        <span class="dish-icon" style="background:${r.color}">${r.icon}</span>
+        <span class="dish-icon" style="--tint:${r.color}">${icon(this.order)}</span>
         <span class="dish-name">${r.name}</span>${extra}
         <div class="pat"><div style="width:${pct * 100}%"></div></div></div>`;
     }

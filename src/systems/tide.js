@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { ITEMS, TIDE, TIDE_WEIGHTS, QUALITY, isBigTideDay, BUILDINGS } from '../data.js';
-import { beachPoint, heightAt } from '../world/terrain.js';
+import { beachPoint, heightAt, WRECK_POS } from '../world/terrain.js';
 import { makeTideItem } from '../models/items.js';
 import { pickWeighted, rand, pick } from '../util.js';
 import { addItem } from '../state.js';
@@ -20,7 +20,10 @@ export class TideSystem {
   }
 
   place(kind, id, q, angle, t, payload = null) {
-    const p = beachPoint(angle, t);
+    return this.placeAt(kind, id, q, beachPoint(angle, t, this.low), payload);
+  }
+
+  placeAt(kind, id, q, p, payload = null) {
     p.y = heightAt(p.x, p.z);
     const mesh = makeTideItem(kind === 'item' ? id : kind, q);
     const size = kind === 'item' ? rand(1.25, 1.6) : 1.3;
@@ -43,6 +46,7 @@ export class TideSystem {
     const st = g.state;
     this.clear();
     const big = isBigTideDay(st.day);
+    this.low = g.tideLevels(st.day).low;
     let count = TIDE.baseCount + (st.lhLevel - 1) * TIDE.perLevel;
     if (big) count *= TIDE.bigTideMult;
     if (st.tools.net) count *= TIDE.netMult;
@@ -50,7 +54,17 @@ export class TideSystem {
     const weights = TIDE_WEIGHTS[st.lhLevel];
     for (let i = 0; i < count; i++) {
       const id = pickWeighted(weights);
-      this.place('item', id, this.rollQuality(big), rand(0, Math.PI * 2), Math.random());
+      // On spring tides most finds lie far out on the flats, and the far ones are better.
+      const t = big ? 0.25 + 0.75 * Math.sqrt(Math.random()) : Math.random();
+      this.place('item', id, this.rollQuality(big, big && t > 0.55 ? 0.18 : 0), rand(0, Math.PI * 2), t);
+    }
+    if (big) {
+      // The wreck is only reachable when the spring tide drains the flats.
+      for (let i = 0; i < 5; i++) {
+        const a = (i / 5) * Math.PI * 2 + 0.4;
+        const p = WRECK_POS.clone().add(new THREE.Vector3(Math.cos(a) * rand(2.4, 4), 0, Math.sin(a) * rand(2.4, 4)));
+        this.placeAt('item', i < 3 ? 'iron' : 'algae', i === 0 ? 2 : 1, p);
+      }
     }
     if (st.day === 1) {
       const base = Math.atan2(8.5, 2);
@@ -78,7 +92,7 @@ export class TideSystem {
     if (it.kind === 'item') {
       addItem(st, it.id, it.q, 1);
       const qn = it.q > 0 ? `${QUALITY[it.q].name} ` : '';
-      g.ui.floatText(it.pos, `+1 ${qn}${ITEMS[it.id].name}`, it.q > 0 ? QUALITY[it.q].color : '#fff8e8');
+      g.ui.floatText(it.pos, `+1 ${qn}${ITEMS[it.id].name}`, it.q > 0 ? QUALITY[it.q].color : '#fff8e8', false, it.id);
       g.audio.play('pickup');
       if (it.q === 2) g.fx.sparkle(it.pos.clone().setY(it.pos.y + 0.5), '#e0b0ff', 14);
     } else if (it.kind === 'gift') {
@@ -149,7 +163,7 @@ export class TideSystem {
         continue;
       }
       it.mesh.position.y = it.base + 0.02 + Math.max(0, Math.sin(t * 2 + it.phase)) * 0.04;
-      if (it.mesh.userData.beam) it.mesh.userData.beam.material.opacity = 0.25 + Math.sin(t * 3 + it.phase) * 0.1;
+      if (it.mesh.userData.beam) it.mesh.userData.beam.material.opacity = 0.3 + Math.sin(t * 3 + it.phase) * 0.12;
       if (it.kind !== 'item') it.mesh.rotation.y += dt * 0.8;
       const dx = player.pos.x - it.pos.x;
       const dz = player.pos.z - it.pos.z;

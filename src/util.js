@@ -43,6 +43,61 @@ export function std(color, opts = {}) {
   return new THREE.MeshStandardMaterial({ color, roughness: 0.85, flatShading: true, ...opts });
 }
 
+// Smooth-shaded material for organic shapes.
+export function smooth(color, opts = {}) {
+  return new THREE.MeshStandardMaterial({ color, roughness: 0.78, ...opts });
+}
+
+// Lathe from [x, y] pairs (or Vector2s). The profile is re-ordered so faces always point outward.
+export function lathe(pts, seg = 28) {
+  let v = pts.map((p) => (p.isVector2 ? p : new THREE.Vector2(p[0], p[1])));
+  // Signed area of the profile closed through the axis: counter-clockwise means outward normals.
+  const loop = [...v, new THREE.Vector2(0, v[v.length - 1].y), new THREE.Vector2(0, v[0].y)];
+  let area = 0;
+  for (let i = 0; i < loop.length; i++) {
+    const a = loop[i];
+    const b = loop[(i + 1) % loop.length];
+    area += a.x * b.y - b.x * a.y;
+  }
+  if (area < 0) v = v.slice().reverse();
+  return new THREE.LatheGeometry(v, seg);
+}
+
+// Inverted-hull ink outline, the same line weight language as the UI icons.
+const outlineMats = new Map();
+function outlineMat(thick, color) {
+  const key = `${thick}|${color}`;
+  if (!outlineMats.has(key)) {
+    const m = new THREE.MeshBasicMaterial({ color, side: THREE.BackSide });
+    m.onBeforeCompile = (sh) => {
+      sh.vertexShader = sh.vertexShader.replace(
+        '#include <begin_vertex>',
+        `#include <begin_vertex>\ntransformed += normalize(normal) * ${thick.toFixed(4)};`,
+      );
+    };
+    m.customProgramCacheKey = () => `outline${key}`;
+    outlineMats.set(key, m);
+  }
+  return outlineMats.get(key);
+}
+
+export function addOutline(root, thick = 0.018, color = '#3a2a24') {
+  const targets = [];
+  root.traverse((o) => {
+    if (!o.isMesh || o.userData.noOutline) return;
+    const m = o.material;
+    if (!m.isMeshStandardMaterial || m.transparent || m.side === THREE.DoubleSide) return;
+    targets.push(o);
+  });
+  for (const o of targets) {
+    const hull = new THREE.Mesh(o.geometry, outlineMat(thick, color));
+    hull.userData.noOutline = true;
+    hull.userData.isOutline = true;
+    o.add(hull);
+  }
+  return root;
+}
+
 export function mesh(geo, mat, x = 0, y = 0, z = 0, parent = null) {
   const m = new THREE.Mesh(geo, mat);
   m.position.set(x, y, z);

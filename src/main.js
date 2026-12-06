@@ -5,13 +5,13 @@ import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
 import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
 
-import { createTerrain, groundAt, TIDE_HIGH, TIDE_LOW, LIGHTHOUSE_POS, SHOP_POS } from './world/terrain.js';
+import { createTerrain, groundAt, TIDE_HIGH, TIDES, LIGHTHOUSE_POS, SHOP_POS } from './world/terrain.js';
 import { createWater } from './world/water.js';
 import { createSky } from './world/sky.js';
 import { createEnvironment } from './world/env.js';
-import {
-  makeLighthouse, makeShop, makeDeck, makeDock, makeScenery, makeSpiritTown, makeClouds, makeFireflies, makeSeaLanterns,
-} from './world/props.js';
+import { makeSpiritTown, makeClouds, makeFireflies, makeSeaLanterns } from './world/props.js';
+import { makeLighthouse, makeShop, makeDeck, makeDock } from './world/buildings.js';
+import { makeScenery } from './world/scenery.js';
 import { Player, Stove } from './entities/player.js';
 import { TideSystem } from './systems/tide.js';
 import { BuildSystem } from './systems/build.js';
@@ -21,6 +21,7 @@ import { Merchant } from './systems/merchant.js';
 import { Robot } from './systems/robot.js';
 import { Tutorial } from './systems/tutorial.js';
 import { UI } from './ui/ui.js';
+import { icon } from './ui/icons.js';
 import { AudioFX } from './audio.js';
 import { FX } from './fx.js';
 import {
@@ -125,13 +126,17 @@ class Game {
     this.world.lighthouse.setLevel(1);
     this.staticObstacles = [
       { x: LIGHTHOUSE_POS.x, z: LIGHTHOUSE_POS.z, r: 3.0 },
-      { x: SHOP_POS.x, z: SHOP_POS.z, hw: 3.7, hd: 2.3 },
+      { x: SHOP_POS.x, z: SHOP_POS.z, hw: 4.0, hd: 2.5 },
       ...this.world.scenery.obstacles,
     ];
   }
 
   obstacles() {
     return [...this.staticObstacles, ...this.build.obstacles()];
+  }
+
+  tideLevels(day) {
+    return isBigTideDay(day) ? TIDES.spring : TIDES.neap;
   }
 
   lhCap() {
@@ -173,10 +178,16 @@ class Game {
     this.player.pos.set(2, 0, 8.5);
     this.player.pos.y = groundAt(2, 8.5);
     this.player.facing = Math.PI;
+    // The sim is held while the opening dialog is up, so place the models now.
+    this.player.m.root.position.copy(this.player.pos);
+    this.player.m.root.rotation.y = this.player.facing;
+    this.stove.pos.set(3.1, groundAt(3.1, 9.2), 9.2);
+    this.stove.m.root.position.copy(this.stove.pos);
     this.cam.tyaw = this.cam.yaw = 0.25;
     if (st.tools.robot) this.robot.enable();
     this.started = true;
     this.paused = false;
+    this.waterLevel = this.tideLevels(st.day - 1).high;
     this.startPhase('morning');
     this.markDirty();
   }
@@ -189,20 +200,22 @@ class Game {
     if (name === 'morning') {
       this.backCount = 0;
       this.tutorial.reset();
+      const big = isBigTideDay(st.day);
       this.tide.spawnMorning();
-      this.animateWater(TIDE_HIGH, TIDE_LOW, 6);
+      this.animateWater(this.waterLevel, this.tideLevels(st.day).low, big ? 12 : 7);
+      if (big) this.phaseDur = 85;
       if (st.day > 1) {
         this.ui.banner(`第 ${st.day} 天 · 清晨`, 'day', '潮水退了，沙滩上留下了新的东西', 4);
       }
       if (isBigTideDay(st.day)) {
         setTimeout(() => {
-          this.ui.banner('今天是大潮！', 'big', '潮水带来的东西更多更好，傍晚前会有大妖上岛', 6);
+          this.ui.banner('今天是大潮！', 'big', '海水退到了平时到不了的远滩，连沉船都露出来了。涨潮时会有大妖上岛', 7);
           this.audio.play('big');
         }, st.day > 1 ? 1200 : 0);
       }
       if (isMerchantDay(st.day)) setTimeout(() => this.ui.banner('听说今天会有人类商船经过', 'human', '白天它会停在码头尽头', 5), 2400);
     } else if (name === 'day') {
-      this.animateWater(this.waterLevel, TIDE_HIGH, 22);
+      this.animateWater(this.waterLevel, this.tideLevels(st.day).high, isBigTideDay(st.day) ? 32 : 22);
       this.restaurant.startDay();
       this.ui.banner('涨潮了 · 食堂开张', 'info', '妖怪们会乘着潮水上岛', 3.5);
       this.merchantAt = isMerchantDay(st.day) ? 10 : -1;
@@ -232,13 +245,18 @@ class Game {
     const canBack = this.backCount < 2;
     this.paused = true;
     this.ui.modal(`<h2>灯油不够</h2>
-      <p>今晚需要 <b>${need}</b> 灯油，但只剩 <b>${st.oil}</b>。灯光会变暗，大约 <b>${n}</b> 只讨厌人类的「黑潮」会趁黑上岸，偷走食台、装饰和食材。</p>
-      <p>你可以提着灯守夜，把它们赶回海里。打散它们还能捡到灵贝和萤藻。也可以干脆睡觉，明早再看看损失。</p>
-      <div class="btns">
-        <button class="primary" data-act="defend">守夜</button>
-        <button data-act="sleep">睡觉</button>
-        ${canBack ? '<button data-act="back">再等等，先去添灯油</button>' : ''}
-      </div>`);
+      <div class="oilneed">
+        ${icon('oil')}
+        <div class="gap">今晚需要 ${need}，只剩 ${st.oil}<br>还差 <b>${need - st.oil}</b></div>
+        ${icon('raider')}
+        <div class="gap">黑潮<br><b>×${n}</b></div>
+      </div>
+      <p>灯光会变暗，讨厌人类的「黑潮」会趁黑上岸，偷走食台、装饰和食材。</p>
+      <div class="choices">
+        <button class="choice primary" data-act="defend">${icon('lantern')}<b>守夜</b><span>提灯把它们赶回海里，打散了还能捡到灵贝和萤藻</span></button>
+        <button class="choice" data-act="sleep">${icon('sleep')}<b>睡觉</b><span>什么都不管，明早再看看少了什么</span></button>
+      </div>
+      ${canBack ? '<button class="back" data-act="back">再等等，先去添灯油</button>' : ''}`);
   }
 
   endNight(result) {
@@ -255,9 +273,13 @@ class Game {
     if (result.mode === 'sleep') nightLine = '灯光暗了一整夜。早上醒来，有些东西不见了。';
     const lost = st.log.lost.length ? `<p>被偷走的：${st.log.lost.join('、')}<br><small>潮水有时会把被偷的东西冲回来。</small></p>` : '';
     this.ui.modal(`<h2>第 ${st.day} 天 · 结束</h2>
-      <div class="sumgrid"><div><b>${st.log.earned}</b><span>今日收入（灵贝）</span></div><div><b>${st.log.served}</b><span>招待的菜</span></div><div><b>${st.lhLevel}</b><span>灯塔等级</span></div></div>
+      <div class="sumgrid">
+        <div>${icon('coin')}<b>${st.log.earned}</b><span>今日收入</span></div>
+        <div>${icon('bowl')}<b>${st.log.served}</b><span>招待的菜</span></div>
+        <div>${icon('lighthouse')}<b>Lv${st.lhLevel}</b><span>灯塔 · ${LIGHTHOUSE[st.lhLevel].name}</span></div>
+      </div>
       <p>${nightLine}</p>${lost}
-      <div class="forecast ${big ? 'big' : ''}">${fc}</div>
+      <div class="forecast ${big ? 'big' : ''}">${icon(big ? 'tide_spring' : merchant ? 'coin' : 'tide_neap')}<div>${fc}</div></div>
       <div class="btns"><button class="primary" data-act="nextday">迎接第 ${next} 天</button></div>`);
   }
 
@@ -363,7 +385,7 @@ class Game {
         this.audio.play('cookDone');
         const qn = c.q > 0 ? ['', '优质', '异彩'][c.q] : '';
         const sp = s.m.root.position;
-        this.ui.floatText(sp.clone().setY(sp.y + 1.3), `${qn}${RECIPES[c.id].name} 做好了`, c.q ? '#ffd36a' : '#fff8e8');
+        this.ui.floatText(sp.clone().setY(sp.y + 1.3), `${qn}${RECIPES[c.id].name} 做好了`, c.q ? '#ffd36a' : '#fff8e8', false, c.id);
         this.fx.puff(sp.clone().setY(sp.y + 0.9), '#ffffff', 6, 0.8, 0.4);
         this.markDirty();
       }
@@ -532,7 +554,7 @@ class Game {
       }
     });
     el.addEventListener('wheel', (e) => {
-      this.cam.tdist = clamp(this.cam.tdist + e.deltaY * 0.01, 6, 24);
+      this.cam.tdist = clamp(this.cam.tdist + e.deltaY * 0.012, 6, 34);
     }, { passive: true });
   }
 
@@ -597,7 +619,7 @@ class Game {
   targetClock() {
     const st = this.state;
     const p = clamp(this.phaseT / this.phaseDur, 0, 1);
-    if (!this.started) return 0.62;
+    if (!this.started) return 0.72;
     switch (st.phase) {
       case 'morning': return 0.24 + 0.08 * p;
       case 'day': return 0.3 + 0.38 * p;
@@ -631,6 +653,15 @@ class Game {
     this.world.water.uniforms.uBeam.value = night * power;
     this.world.water.uniforms.uTime.value = this.t;
     this.world.water.uniforms.uLevel.value = this.waterLevel;
+    // The wet line follows the water up instantly and dries back down slowly.
+    this.wetLevel = Math.max(this.waterLevel, (this.wetLevel ?? this.waterLevel) - rawDt * 0.03);
+    this.world.terrain.userData.wet.value = this.wetLevel;
+    const spring = this.started && isBigTideDay(st.day);
+    this.wave = damp(this.wave ?? 1, spring ? TIDES.spring.wave : 1, 0.6, rawDt);
+    this.world.water.uniforms.uWave.value = this.wave;
+    const sky = this.world.sky.uniforms;
+    sky.uMoonSize.value = damp(sky.uMoonSize.value, spring ? 2.7 : 1, 1.5, rawDt);
+    sky.uMoonDay.value = damp(sky.uMoonDay.value, spring ? 0.85 : 0, 1.5, rawDt);
     this.world.shop.update(this.t, night);
     this.world.town.update(night);
     this.world.clouds.update(rawDt, night);
@@ -712,7 +743,7 @@ class Game {
     if (!this.started) {
       c.tyaw += dt * 0.04;
       target = new THREE.Vector3(-2, 4, 0);
-      c.dist = 34;
+      c.dist = 44;
       c.pitch = 0.32;
     } else {
       target = this.player.pos.clone().add(new THREE.Vector3(0, 1.4, 0));

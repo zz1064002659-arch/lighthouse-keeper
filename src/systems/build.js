@@ -73,7 +73,8 @@ export class BuildSystem {
     if (this.mode === 'place') {
       this.ghost = makeBuilding(type);
       this.ghost.traverse((o) => {
-        if (o.isMesh) {
+        if (o.userData.isOutline) o.visible = false;
+        else if (o.isMesh) {
           o.material = new THREE.MeshBasicMaterial({ color: '#7dff9a', transparent: true, opacity: 0.45, depthWrite: false });
           o.castShadow = false;
         }

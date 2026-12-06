@@ -18,6 +18,8 @@ uniform vec3 uSunColor;
 uniform vec3 uMoonDir;
 uniform float uStars;
 uniform float uTime;
+uniform float uMoonSize;
+uniform float uMoonDay;
 varying vec3 vDir;
 
 float hash(vec3 p) { return fract(sin(dot(p, vec3(12.9898, 78.233, 45.164))) * 43758.5453); }
@@ -25,12 +27,21 @@ float hash(vec3 p) { return fract(sin(dot(p, vec3(12.9898, 78.233, 45.164))) * 4
 void main() {
   vec3 d = normalize(vDir);
   float h = d.y;
-  vec3 col = mix(uHorizon, uTop, pow(clamp(h, 0.0, 1.0), 0.55));
+  // Clean blue body with the warm haze kept to a band at the horizon, so the two never mix into grey.
+  float hc = clamp(h, 0.0, 1.0);
+  vec3 body = mix(mix(uTop, vec3(1.0), 0.42), uTop, pow(hc, 0.6));
+  vec3 col = mix(body, uHorizon, exp(-hc * 6.5));
   if (h < 0.0) col = uHorizon;
   float s = max(dot(d, normalize(uSunDir)), 0.0);
   col += uSunColor * (pow(s, 600.0) * 4.0 + pow(s, 12.0) * 0.35);
   float m = max(dot(d, normalize(uMoonDir)), 0.0);
-  col += vec3(0.85, 0.9, 1.0) * (smoothstep(0.9993, 0.9996, m) * 1.6 + pow(m, 40.0) * 0.25) * uStars;
+  float edge = 1.0 - 0.0007 * uMoonSize * uMoonSize;
+  float disc = smoothstep(edge, edge + 0.00025, m);
+  float moonVis = max(uStars, uMoonDay);
+  vec3 moonCol = mix(vec3(1.0, 0.98, 0.94), vec3(0.85, 0.9, 1.0), uStars);
+  col = mix(col, col + moonCol * (0.55 + 1.05 * uStars), disc * moonVis);
+  col += moonCol * pow(m, 40.0 / uMoonSize) * 0.25 * uStars;
+  col += moonCol * pow(m, 220.0 / uMoonSize) * 0.18 * uMoonDay * (1.0 - uStars);
   if (uStars > 0.01 && h > 0.05) {
     vec3 cell = floor(d * 180.0);
     float r = hash(cell);
@@ -50,6 +61,8 @@ export function createSky() {
     uMoonDir: { value: new THREE.Vector3(-0.4, 0.6, -0.7) },
     uStars: { value: 0 },
     uTime: { value: 0 },
+    uMoonSize: { value: 1 },
+    uMoonDay: { value: 0 },
   };
   const mat = new THREE.ShaderMaterial({
     uniforms,
