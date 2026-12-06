@@ -266,13 +266,37 @@ export function makeDock() {
   return { group: g };
 }
 
+const soft = (color, opts = {}) => new THREE.MeshStandardMaterial({ color, roughness: 0.9, ...opts });
+const BARK = soft('#7a5538');
+const PINE_MATS = [soft('#3d7448'), soft('#4c8a52'), soft('#5c9a5a')];
+const LEAF_MATS = [soft('#6fa653'), soft('#86bb5f'), soft('#9fcb6c')];
+
+function blob(r, seed) {
+  const geo = new THREE.IcosahedronGeometry(r, 3);
+  const p = geo.attributes.position;
+  const v = new THREE.Vector3();
+  for (let i = 0; i < p.count; i++) {
+    v.fromBufferAttribute(p, i);
+    const n = Math.sin(v.x * 3.1 + seed) * Math.cos(v.y * 2.7 + seed * 1.7) * Math.sin(v.z * 2.9 + seed * 0.6);
+    v.multiplyScalar(1 + n * 0.09);
+    v.y *= 0.86;
+    p.setXYZ(i, v.x, v.y, v.z);
+  }
+  geo.computeVertexNormals();
+  return geo;
+}
+
 function pine(scale = 1) {
   const g = new THREE.Group();
-  mesh(new THREE.CylinderGeometry(0.15, 0.22, 1.4, 6), std('#6b4a32'), 0, 0.7, 0, g);
-  const leaf = std('#3f7a4a');
-  const leaf2 = std('#4f8f52');
-  [[1.6, 1.6, 1.5], [1.25, 1.3, 2.4], [0.85, 1.1, 3.2]].forEach(([r, h, y], i) => {
-    mesh(new THREE.ConeGeometry(r, h, 7), i % 2 ? leaf2 : leaf, 0, y, 0, g);
+  mesh(new THREE.CylinderGeometry(0.13, 0.22, 1.4, 10), BARK, 0, 0.7, 0, g);
+  [[1.5, 1.5, 1.45], [1.2, 1.3, 2.25], [0.86, 1.1, 3.0], [0.5, 0.8, 3.65]].forEach(([r, h, y], i) => {
+    const geo = new THREE.ConeGeometry(r, h, 16, 1);
+    const p = geo.attributes.position;
+    for (let k = 0; k < p.count; k++) {
+      if (p.getY(k) < 0) p.setY(k, p.getY(k) - 0.12 * Math.abs(Math.sin(k * 1.7)));
+    }
+    geo.computeVertexNormals();
+    mesh(geo, PINE_MATS[i % 3], 0, y, 0, g).rotation.y = i * 0.7;
   });
   g.scale.setScalar(scale);
   return g;
@@ -280,10 +304,10 @@ function pine(scale = 1) {
 
 function roundTree(scale = 1) {
   const g = new THREE.Group();
-  mesh(new THREE.CylinderGeometry(0.14, 0.2, 1.3, 6), std('#6b4a32'), 0, 0.65, 0, g);
-  const c = std('#79ad5a');
-  mesh(new THREE.IcosahedronGeometry(1.0, 0), c, 0, 1.9, 0, g);
-  mesh(new THREE.IcosahedronGeometry(0.7, 0), std('#8fbe62'), 0.5, 2.3, 0.2, g);
+  const trunk = mesh(new THREE.CylinderGeometry(0.12, 0.2, 1.5, 10), BARK, 0, 0.75, 0, g);
+  trunk.rotation.z = 0.06;
+  [[0, 2.0, 0, 1.0], [0.62, 2.2, 0.25, 0.72], [-0.55, 2.1, -0.2, 0.7], [0.1, 2.65, -0.15, 0.68], [-0.2, 1.75, 0.5, 0.55]]
+    .forEach(([x, y, z, r], i) => mesh(blob(r, i * 2.3 + scale), LEAF_MATS[i % 3], x, y, z, g));
   g.scale.setScalar(scale);
   return g;
 }
@@ -301,17 +325,18 @@ export function makeScenery(scene) {
     scene.add(t);
   }
 
-  const tuftGeo = new THREE.ConeGeometry(0.08, 0.35, 3);
-  const tuftMat = std('#6c9e4c');
-  const tufts = new THREE.InstancedMesh(tuftGeo, tuftMat, 700);
-  const flowerGeo = new THREE.IcosahedronGeometry(0.08, 0);
-  const flowers = new THREE.InstancedMesh(flowerGeo, std('#ffffff'), 160);
+  const GRASS_N = 3600;
+  const FLOWER_N = 260;
+  const windUniforms = { uTime: { value: 0 } };
+  const tufts = new THREE.InstancedMesh(grassClumpGeometry(), windMaterial(windUniforms), GRASS_N);
+  const flowers = new THREE.InstancedMesh(flowerGeometry(), windMaterial(windUniforms), FLOWER_N);
   const dummy = new THREE.Object3D();
   let ti = 0;
   let fi = 0;
-  const flowerColors = ['#f6e27a', '#f4a3b8', '#ffffff', '#c7b5f2'];
+  const flowerColors = ['#fff1a8', '#ffc2d1', '#ffffff', '#d9ccff', '#ffd9a8'];
+  const grassTints = ['#ffffff', '#e2efcf', '#f4ecc8', '#d4e6c2', '#eef6dc'];
   const col = new THREE.Color();
-  while (ti < 700 || fi < 160) {
+  while (ti < GRASS_N || fi < FLOWER_N) {
     const a = rnd() * Math.PI * 2;
     const r = rnd() * PLATEAU_R * 0.95;
     const x = Math.cos(a) * r;
@@ -320,27 +345,30 @@ export function makeScenery(scene) {
     if (x > DECK.x0 - 0.6 && x < DECK.x0 + DECK.w + 0.6 && z > DECK.z0 - 0.6 && z < DECK.z0 + DECK.d + 0.6) continue;
     if (Math.hypot(x - LIGHTHOUSE_POS.x, z - LIGHTHOUSE_POS.z) < 3.4) continue;
     if (Math.abs(x - SHOP_POS.x) < 4.3 && Math.abs(z - SHOP_POS.z) < 3) continue;
-    dummy.position.set(x, heightAt(x, z), z);
-    dummy.rotation.set((rnd() - 0.5) * 0.4, rnd() * 6, (rnd() - 0.5) * 0.4);
-    if (ti < 700) {
-      dummy.scale.setScalar(0.7 + rnd() * 0.8);
-      dummy.position.y += 0.12;
+    dummy.position.set(x, heightAt(x, z) - 0.02, z);
+    dummy.rotation.set((rnd() - 0.5) * 0.2, rnd() * 6, (rnd() - 0.5) * 0.2);
+    const patch = Math.sin(x * 0.5 + 1.3) * Math.cos(z * 0.45) * 0.5 + 0.5;
+    if (ti < GRASS_N && (fi >= FLOWER_N || rnd() > 0.09)) {
+      const s = 0.6 + rnd() * 0.6 + patch * 0.5;
+      dummy.scale.set(s, s * (0.8 + rnd() * 0.5), s);
       dummy.updateMatrix();
-      tufts.setMatrixAt(ti++, dummy.matrix);
-    } else {
-      dummy.scale.setScalar(0.8 + rnd() * 0.6);
-      dummy.position.y += 0.2;
+      tufts.setMatrixAt(ti, dummy.matrix);
+      tufts.setColorAt(ti, col.set(grassTints[Math.floor(rnd() * grassTints.length)]));
+      ti++;
+    } else if (fi < FLOWER_N) {
+      dummy.scale.setScalar(0.8 + rnd() * 0.5);
       dummy.updateMatrix();
       flowers.setMatrixAt(fi, dummy.matrix);
-      flowers.setColorAt(fi, col.set(flowerColors[fi % 4]));
+      flowers.setColorAt(fi, col.set(flowerColors[Math.floor(rnd() * flowerColors.length)]));
       fi++;
     }
   }
   tufts.receiveShadow = true;
+  flowers.receiveShadow = true;
   scene.add(tufts, flowers);
 
-  const rockMat = std('#8d877d');
-  const rockMat2 = std('#a39b8c');
+  const rockMat = soft('#8d877d');
+  const rockMat2 = soft('#a39b8c');
   for (let i = 0; i < 34; i++) {
     const a = rnd() * Math.PI * 2;
     const r = 15.5 + rnd() * 16;
@@ -348,7 +376,7 @@ export function makeScenery(scene) {
     const z = Math.sin(a) * r;
     if (Math.abs(z - DOCK.z) < 3 && x > 8) continue;
     const s = 0.35 + rnd() * (r > 24 ? 1.5 : 0.8);
-    const m = mesh(new THREE.DodecahedronGeometry(s, 0), rnd() > 0.5 ? rockMat : rockMat2, x, heightAt(x, z) + s * 0.25, z);
+    const m = mesh(blob(s, i * 1.9), rnd() > 0.5 ? rockMat : rockMat2, x, heightAt(x, z) + s * 0.25, z);
     m.rotation.set(rnd() * 3, rnd() * 3, rnd() * 3);
     m.scale.y = 0.6 + rnd() * 0.5;
     scene.add(m);
@@ -365,7 +393,131 @@ export function makeScenery(scene) {
     g.position.set(x, -2, z);
     scene.add(g);
   }
-  return { obstacles: trees.map(([x, z, , s]) => ({ x, z, r: 0.55 * s })) };
+  return {
+    obstacles: trees.map(([x, z, , s]) => ({ x, z, r: 0.55 * s })),
+    update(t) {
+      windUniforms.uTime.value = t;
+    },
+  };
+}
+
+// Normals point straight up so grass shades like the ground it grows from.
+function grassClumpGeometry() {
+  const pos = [];
+  const colors = [];
+  const idx = [];
+  const base = new THREE.Color('#4f8a3a');
+  const tip = new THREE.Color('#a6d06a');
+  const c = new THREE.Color();
+  const rnd = mulberry32(7);
+  const BLADES = 8;
+  const SEGS = 3;
+  for (let b = 0; b < BLADES; b++) {
+    const a = (b / BLADES) * Math.PI * 2 + rnd() * 0.6;
+    const ox = Math.cos(a) * 0.08;
+    const oz = Math.sin(a) * 0.08;
+    const h = 0.22 + rnd() * 0.2;
+    const w = 0.085 + rnd() * 0.04;
+    const lean = 0.12 + rnd() * 0.14;
+    const dx = Math.cos(a);
+    const dz = Math.sin(a);
+    const px = -dz;
+    const pz = dx;
+    const start = pos.length / 3;
+    for (let s = 0; s <= SEGS; s++) {
+      const t = s / SEGS;
+      const half = w * (1 - t * 0.92) * 0.5;
+      const bend = lean * t * t;
+      const cx = ox + dx * bend;
+      const cz = oz + dz * bend;
+      const y = h * t;
+      pos.push(cx - px * half, y, cz - pz * half, cx + px * half, y, cz + pz * half);
+      c.copy(base).lerp(tip, Math.pow(t, 0.8));
+      colors.push(c.r, c.g, c.b, c.r, c.g, c.b);
+    }
+    for (let s = 0; s < SEGS; s++) {
+      const i0 = start + s * 2;
+      idx.push(i0, i0 + 1, i0 + 2, i0 + 1, i0 + 3, i0 + 2);
+    }
+  }
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  geo.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
+  geo.setAttribute('normal', new THREE.Float32BufferAttribute(new Array(pos.length).fill(0).map((_, i) => (i % 3 === 1 ? 1 : 0)), 3));
+  geo.setIndex(idx);
+  return geo;
+}
+
+function flowerGeometry() {
+  const pos = [];
+  const colors = [];
+  const idx = [];
+  const stemH = 0.26;
+  const push = (verts, col, tris) => {
+    const start = pos.length / 3;
+    verts.forEach((v) => {
+      pos.push(...v);
+      colors.push(col.r, col.g, col.b);
+    });
+    tris.forEach((t) => idx.push(start + t));
+  };
+  const green = new THREE.Color('#5d9444');
+  push([[-0.008, 0, 0], [0.008, 0, 0], [-0.006, stemH, 0], [0.006, stemH, 0]], green, [0, 1, 2, 1, 3, 2]);
+  const white = new THREE.Color('#ffffff');
+  const PETALS = 5;
+  const SEG = 6;
+  for (let p = 0; p < PETALS; p++) {
+    const a = (p / PETALS) * Math.PI * 2;
+    const cx = Math.cos(a) * 0.045;
+    const cz = Math.sin(a) * 0.045;
+    const verts = [[cx * 0.3, stemH, cz * 0.3]];
+    const tris = [];
+    for (let s = 0; s <= SEG; s++) {
+      const b = a - Math.PI / 2 + (s / SEG) * Math.PI;
+      verts.push([cx + Math.cos(b) * 0.032, stemH + 0.008, cz + Math.sin(b) * 0.032 + 0]);
+      if (s > 0) tris.push(0, s, s + 1);
+    }
+    verts.push([cx + Math.cos(a) * 0.03, stemH + 0.01, cz + Math.sin(a) * 0.03]);
+    push(verts, white, tris);
+  }
+  const center = [[0, stemH + 0.016, 0]];
+  const ct = [];
+  for (let s = 0; s <= 8; s++) {
+    const b = (s / 8) * Math.PI * 2;
+    center.push([Math.cos(b) * 0.022, stemH + 0.012, Math.sin(b) * 0.022]);
+    if (s > 0) ct.push(0, s + 1, s);
+  }
+  push(center, new THREE.Color('#ffb63d'), ct);
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  geo.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
+  geo.setAttribute('normal', new THREE.Float32BufferAttribute(new Array(pos.length).fill(0).map((_, i) => (i % 3 === 1 ? 1 : 0)), 3));
+  geo.setIndex(idx);
+  return geo;
+}
+
+function windMaterial(uniforms) {
+  const mat = new THREE.MeshStandardMaterial({ vertexColors: true, side: THREE.DoubleSide, roughness: 1 });
+  mat.onBeforeCompile = (shader) => {
+    shader.uniforms.uTime = uniforms.uTime;
+    shader.vertexShader = shader.vertexShader
+      .replace('#include <common>', '#include <common>\nuniform float uTime;')
+      .replace('#include <begin_vertex>', `#include <begin_vertex>
+        vec4 wpos = instanceMatrix * vec4(0.0, 0.0, 0.0, 1.0);
+        float hgt = max(position.y, 0.0);
+        float gust = sin(uTime * 1.3 + wpos.x * 0.21 + wpos.z * 0.17) * 0.5 + 0.5;
+        float flutter = sin(uTime * 3.1 + wpos.x * 1.7 + wpos.z * 1.3);
+        float sway = hgt * hgt * (2.2 * gust + 0.6 * flutter);
+        mat3 windIm = mat3(instanceMatrix);
+        vec3 windLocal = transpose(windIm) * vec3(0.7, 0.0, 0.35) / dot(windIm[0], windIm[0]);
+        transformed += windLocal * sway;`);
+    shader.fragmentShader = shader.fragmentShader.replace(
+      '#include <normal_fragment_begin>',
+      '#include <normal_fragment_begin>\nnormal = normalize(vNormal);',
+    );
+  };
+  mat.customProgramCacheKey = () => 'wind';
+  return mat;
 }
 
 export function makeSpiritTown(scene) {

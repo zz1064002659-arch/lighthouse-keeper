@@ -113,7 +113,7 @@ export function createTerrain() {
   }
   geo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
   geo.computeVertexNormals();
-  const mat = new THREE.MeshStandardMaterial({ vertexColors: true, flatShading: true, roughness: 0.95 });
+  const mat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.95 });
   const m = new THREE.Mesh(geo, mat);
   m.receiveShadow = true;
   return m;

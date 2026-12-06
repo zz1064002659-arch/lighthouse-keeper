@@ -2,7 +2,29 @@ import * as THREE from 'three';
 import { std, mesh } from '../util.js';
 import { glow } from '../world/props.js';
 
-const sphere = (r, w = 14, h = 10) => new THREE.SphereGeometry(r, w, h);
+const sphere = (r, w = 14, h = 10) => new THREE.SphereGeometry(r, Math.max(w, 20), Math.max(h, 14));
+
+const RIM = new THREE.Color('#fff4dc');
+
+function addRim(mat) {
+  if (mat.userData.rim) return;
+  mat.userData.rim = true;
+  mat.flatShading = false;
+  mat.needsUpdate = true;
+  const hsl = mat.color.getHSL({});
+  if (hsl.l < 0.15) return;
+  const strength = mat.transparent ? 0.5 : 0.32;
+  mat.onBeforeCompile = (shader) => {
+    shader.uniforms.uRim = { value: RIM.clone().multiplyScalar(strength) };
+    shader.fragmentShader = shader.fragmentShader
+      .replace('#include <common>', '#include <common>\nuniform vec3 uRim;')
+      .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
+        float rimF = 1.0 - clamp(dot(normal, normalize(vViewPosition)), 0.0, 1.0);
+        totalEmissiveRadiance += uRim * pow(rimF, 2.6);`);
+  };
+  mat.customProgramCacheKey = () => `rim${strength}`;
+  mat.needsUpdate = true;
+}
 
 export function addFace(parent, { y = 0, z = 0.4, spread = 0.13, eye = 0.055, blush = true, mouthY = -0.085, scale = 1 } = {}) {
   const g = new THREE.Group();
@@ -95,7 +117,7 @@ function puffer() {
     const th = Math.PI * (1 + Math.sqrt(5)) * i;
     const n = new THREE.Vector3(Math.sin(phi) * Math.cos(th), Math.cos(phi), Math.sin(phi) * Math.sin(th));
     if (n.z > 0.55) continue;
-    const s = mesh(new THREE.ConeGeometry(0.05, 0.16, 5), spikeMat, n.x * 0.45, n.y * 0.45, n.z * 0.45, ball);
+    const s = mesh(new THREE.ConeGeometry(0.05, 0.16, 14), spikeMat, n.x * 0.45, n.y * 0.45, n.z * 0.45, ball);
     s.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), n);
   }
   for (let i = 0; i < 5; i++) {
@@ -107,12 +129,12 @@ function puffer() {
     const p = new THREE.Group();
     p.position.set(s * 0.42, 0, 0.05);
     body.add(p);
-    const f = mesh(new THREE.ConeGeometry(0.14, 0.3, 4), finMat, s * 0.12, 0, 0, p);
+    const f = mesh(new THREE.ConeGeometry(0.14, 0.3, 14), finMat, s * 0.12, 0, 0, p);
     f.rotation.z = -s * Math.PI / 2;
     f.scale.z = 0.3;
     return p;
   });
-  const tail = mesh(new THREE.ConeGeometry(0.18, 0.3, 4), finMat, 0, 0, -0.55, body);
+  const tail = mesh(new THREE.ConeGeometry(0.18, 0.3, 14), finMat, 0, 0, -0.55, body);
   tail.rotation.x = Math.PI / 2;
   tail.scale.x = 0.3;
   const face = addFace(body, { y: 0.06, z: 0.43, spread: 0.15, eye: 0.065 });
@@ -199,7 +221,7 @@ function seahorse() {
   const finMat = new THREE.MeshStandardMaterial({ color: '#fff2a8', transparent: true, opacity: 0.8, side: THREE.DoubleSide, emissive: '#ffe07a', emissiveIntensity: 0.4 });
   const fin = mesh(new THREE.CircleGeometry(0.15, 8, 0, Math.PI), finMat, 0, 0.08, -0.1, body);
   fin.rotation.y = Math.PI / 2;
-  const crown = mesh(new THREE.ConeGeometry(0.05, 0.14, 5), std('#ffd86a'), 0, 0.6, -0.02, body);
+  const crown = mesh(new THREE.ConeGeometry(0.05, 0.14, 14), std('#ffd86a'), 0, 0.6, -0.02, body);
   const face = addFace(body, { y: 0.44, z: 0.15, spread: 0.1, eye: 0.045, mouthY: -0.06 });
   return {
     root, body, face, hover: 0.55,
@@ -252,7 +274,7 @@ function angler() {
   const mouth = mesh(new THREE.SphereGeometry(0.2, 12, 8, 0, Math.PI * 2, Math.PI / 2, Math.PI / 2), std('#2a1830'), 0, -0.08, 0.38, body);
   mouth.scale.set(1.2, 0.6, 0.5);
   for (let i = 0; i < 5; i++) {
-    const tooth = mesh(new THREE.ConeGeometry(0.025, 0.07, 4), std('#ffffff'), -0.14 + i * 0.07, -0.08, 0.45, body);
+    const tooth = mesh(new THREE.ConeGeometry(0.025, 0.07, 14), std('#ffffff'), -0.14 + i * 0.07, -0.08, 0.45, body);
     tooth.rotation.x = Math.PI;
   }
   const stalkCurve = new THREE.QuadraticBezierCurve3(new THREE.Vector3(0, 0.38, 0.05), new THREE.Vector3(0, 0.85, 0.2), new THREE.Vector3(0, 0.65, 0.62));
@@ -262,7 +284,7 @@ function angler() {
   const bulb = mesh(sphere(0.09, 10, 8), bulbMat, 0, 0.62, 0.64, body);
   bulb.castShadow = false;
   const fins = [-1, 1].map((s) => {
-    const f = mesh(new THREE.ConeGeometry(0.13, 0.28, 4), std('#5a6db0'), s * 0.45, 0, 0, body);
+    const f = mesh(new THREE.ConeGeometry(0.13, 0.28, 14), std('#5a6db0'), s * 0.45, 0, 0, body);
     f.rotation.z = -s * Math.PI / 2;
     f.scale.z = 0.3;
     return f;
@@ -302,7 +324,7 @@ function seabunny() {
   });
   const gillMat = std('#f6a04d');
   for (let i = 0; i < 5; i++) {
-    const g = mesh(new THREE.ConeGeometry(0.03, 0.12, 4), gillMat, Math.cos(i * 1.25) * 0.08, 0.28, -0.32 + Math.sin(i * 1.25) * 0.06, body);
+    const g = mesh(new THREE.ConeGeometry(0.03, 0.12, 14), gillMat, Math.cos(i * 1.25) * 0.08, 0.28, -0.32 + Math.sin(i * 1.25) * 0.06, body);
     g.rotation.x = -0.4;
   }
   const face = addFace(body, { y: 0.04, z: 0.5, spread: 0.11, eye: 0.05 });
@@ -328,10 +350,14 @@ function whale() {
   tailPivot.position.set(0, 0.1, -1.7);
   body.add(tailPivot);
   mesh(new THREE.CylinderGeometry(0.22, 0.5, 1.1, 10), skin, 0, 0, -0.45, tailPivot).rotation.x = Math.PI / 2;
-  const fluke = mesh(new THREE.BoxGeometry(1.6, 0.08, 0.6), skin, 0, 0, -1.05, tailPivot);
-  fluke.scale.x = 1;
+  for (const s of [-1, 1]) {
+    const lobe = mesh(sphere(0.5, 20, 12), skin, s * 0.42, 0, -1.1, tailPivot);
+    lobe.scale.set(1, 0.1, 0.5);
+    lobe.rotation.y = s * 0.35;
+  }
   const fins = [-1, 1].map((s) => {
-    const f = mesh(new THREE.BoxGeometry(0.8, 0.07, 0.4), skin, s * 1.15, -0.35, 0.5, body);
+    const f = mesh(sphere(0.45, 18, 12), skin, s * 1.15, -0.35, 0.5, body);
+    f.scale.set(1, 0.12, 0.5);
     f.rotation.z = s * 0.4;
     return f;
   });
@@ -341,7 +367,7 @@ function whale() {
   for (const s of [-1, 1]) {
     const eye = mesh(sphere(0.11, 10, 8), std('#1b1820'), s * 0.36, 0.1, 0.12, mask);
     eye.scale.set(1.6, 0.45, 0.5);
-    const m = mesh(new THREE.ConeGeometry(0.09, 0.4, 4), markMat, s * 0.36, 0.38, 0.06, mask);
+    const m = mesh(new THREE.ConeGeometry(0.09, 0.4, 14), markMat, s * 0.36, 0.38, 0.06, mask);
     m.rotation.z = s * 0.3;
     m.scale.z = 0.3;
     const c = mesh(sphere(0.12, 10, 8), markMat, s * 0.55, -0.18, 0.02, mask);
@@ -389,7 +415,7 @@ function dragon() {
     mesh(sphere(r, 12, 10), jade, 0, 0, 0, s);
     mesh(sphere(r * 0.75, 10, 8), belly, 0, -r * 0.35, 0, s).scale.set(1, 0.6, 1);
     if (i % 3 === 1) {
-      const fin = mesh(new THREE.ConeGeometry(r * 0.35, r * 0.9, 4), gold, 0, r * 0.9, 0, s);
+      const fin = mesh(new THREE.ConeGeometry(r * 0.35, r * 0.9, 14), gold, 0, r * 0.9, 0, s);
       fin.scale.z = 0.4;
     }
     body.add(s);
@@ -398,19 +424,19 @@ function dragon() {
   const head = new THREE.Group();
   body.add(head);
   mesh(sphere(0.42, 14, 12), jade, 0, 0, 0, head).scale.set(1, 0.9, 1.1);
-  mesh(new THREE.BoxGeometry(0.42, 0.26, 0.42), jade, 0, -0.06, 0.4, head);
+  mesh(sphere(0.26, 16, 12), jade, 0, -0.06, 0.4, head).scale.set(0.95, 0.62, 1.1);
   mesh(sphere(0.07, 6, 5), std('#2a2a2a'), -0.12, 0.02, 0.62, head);
   mesh(sphere(0.07, 6, 5), std('#2a2a2a'), 0.12, 0.02, 0.62, head);
   for (const s of [-1, 1]) {
-    const horn = mesh(new THREE.ConeGeometry(0.06, 0.45, 5), gold, s * 0.2, 0.42, -0.1, head);
+    const horn = mesh(new THREE.ConeGeometry(0.06, 0.45, 14), gold, s * 0.2, 0.42, -0.1, head);
     horn.rotation.set(-0.5, 0, -s * 0.3);
     const wh = new THREE.Group();
     wh.position.set(s * 0.2, -0.08, 0.55);
     head.add(wh);
-    const w = mesh(new THREE.CylinderGeometry(0.012, 0.02, 0.7, 4), gold, s * 0.3, -0.05, 0, wh);
+    const w = mesh(new THREE.CylinderGeometry(0.012, 0.02, 0.7, 8), gold, s * 0.3, -0.05, 0, wh);
     w.rotation.z = s * 1.3;
     for (let k = 0; k < 3; k++) {
-      const mane = mesh(new THREE.ConeGeometry(0.07, 0.28, 4), std('#f07b4a'), s * 0.22, 0.12 - k * 0.12, -0.32 - k * 0.05, head);
+      const mane = mesh(new THREE.ConeGeometry(0.07, 0.28, 14), std('#f07b4a'), s * 0.22, 0.12 - k * 0.12, -0.32 - k * 0.05, head);
       mane.rotation.set(-1.2, 0, s * 0.8);
     }
   }
@@ -442,7 +468,9 @@ const BUILDERS = { jelly, puffer, hermit, seahorse, octo, angler, seabunny, whal
 export function makeYokai(model) {
   const m = BUILDERS[model]();
   m.root.traverse((o) => {
-    if (o.isMesh) o.castShadow = true;
+    if (!o.isMesh) return;
+    o.castShadow = true;
+    if (o.material.isMeshStandardMaterial) addRim(o.material);
   });
   return m;
 }

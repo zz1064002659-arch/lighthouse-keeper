@@ -7,6 +7,12 @@ export class Player {
   constructor(game) {
     this.game = game;
     this.m = makePlayerModel();
+    this.m.root.traverse((o) => {
+      if (o.isMesh && o.material.flatShading) {
+        o.material.flatShading = false;
+        o.material.needsUpdate = true;
+      }
+    });
     game.scene.add(this.m.root);
     this.pos = new THREE.Vector3(2, 0, 8.5);
     this.pos.y = groundAt(this.pos.x, this.pos.z);

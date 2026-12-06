@@ -635,6 +635,7 @@ class Game {
     this.world.town.update(night);
     this.world.clouds.update(rawDt, night);
     this.world.fireflies.update(this.t, night);
+    this.world.scenery.update(this.t);
     this.world.seaLanterns.update(this.t, rawDt, night, this.waterLevel);
     this.player.setNight(night, this.night.mode === 'raid');
     this.bloom.strength = lerp(0.22, 0.85, night);

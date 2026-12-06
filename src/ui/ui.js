@@ -41,8 +41,8 @@ export class UI {
           <button class="primary interactive hidden" id="h-night" data-act="night">入夜 ›</button>
         </div>
         <div class="keys" id="h-keys">
-          <div><b>WASD</b>移动 <b>Shift</b>跑 <b>拖动鼠标</b>转视角 <b>滚轮</b>缩放</div>
-          <div><b>F</b>互动/上菜 <b>C</b>随身炉 <b>B</b>建造 <b>Esc</b>关闭/暂停</div>
+          <div><b>WASD</b>移动<b>Shift</b>跑<b>拖动</b>视角<b>滚轮</b>缩放</div>
+          <div><b>F</b>互动<b>C</b>随身炉<b>B</b>建造<b>Esc</b>暂停</div>
         </div>
         <div class="card inv interactive" id="h-inv"></div>
         <div class="prompt" id="h-prompt"></div>
@@ -78,14 +78,15 @@ export class UI {
   // ---------- title ----------
   showTitle(hasSave, saveDay) {
     const el = h(`<div class="title">
-      <h1>守塔人</h1>
-      <div class="sub">交 界 食 堂</div>
+      <div class="mark"><h1>守塔人</h1><div class="seal">交界食堂</div></div>
+      <div class="sub">人与妖怪的边境</div>
       <div class="tagline">你辞去工作，回到小时候来过的外海孤岛，成了新的守塔人。<br>这座灯塔守着人与妖怪世界的边界，而它的灯，就快灭了。</div>
       <div class="btns">
         ${hasSave ? `<button class="primary" data-act="continue">继续（第 ${saveDay} 天）</button>` : ''}
         <button class="${hasSave ? '' : 'primary'}" data-act="newgame">${hasSave ? '重新开始' : '开始'}</button>
       </div>
-      <div class="help"><b>WASD</b> 移动　<b>拖动鼠标</b> 转视角　<b>F</b> 互动　<b>C</b> 做菜　<b>B</b> 建造　<b>空格</b> 守夜时挥灯</div>
+      <div class="help"><b>WASD</b>移动<b>拖动</b>转视角<b>F</b>互动<b>C</b>做菜<b>B</b>建造<b>空格</b>守夜挥灯</div>
+      <div class="credit">一个 3D 模拟经营原型</div>
     </div>`);
     this.titleEl = el;
     this.$('modalHost').appendChild(el);
