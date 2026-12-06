@@ -116,12 +116,12 @@ export const LIGHTHOUSE = {
   1: { name: '残灯', cap: 10, need: 3, unlock: '' },
   2: {
     name: '重燃', cap: 14, need: 5,
-    cost: { wood: 6, iron: 2, coins: 30, token: 'whaleScale' },
+    cost: { wood: 6, iron: 2, coins: 60, token: 'whaleScale' },
     unlock: '潮水开始带来红虾和海葡萄；解锁天妇罗和鱼饭；章鱼小僧、灯笼鱼会循光而来。',
   },
   3: {
     name: '明灯', cap: 18, need: 7,
-    cost: { wood: 10, iron: 5, coins: 80, token: 'dragonTear' },
+    cost: { wood: 10, iron: 5, coins: 160, token: 'dragonTear' },
     unlock: '潮水开始带来星螺和月光鱼；解锁星螺烧和茶泡饭；海兔仙会循光而来。',
   },
 };

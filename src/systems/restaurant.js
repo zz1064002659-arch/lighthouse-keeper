@@ -18,6 +18,7 @@ class Guest {
     this.special = this.def.kind === 'special';
     this.seat = seat;
     this.model = makeYokai(this.def.model);
+    if (!this.big) this.model.root.scale.setScalar(1.3);
     game.scene.add(this.model.root);
     const a = rand(0.2, Math.PI - 0.2);
     this.pos = new THREE.Vector3(Math.cos(a) * 46, game.waterLevel + 1.6, Math.sin(a) * 46);
