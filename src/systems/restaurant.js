@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { YOKAI, RECIPES, QUALITY, RESTAURANT, NORMAL_POOL, TREASURES, TOKENS, TIDE, isBigTideDay, isMerchantDay } from '../data.js';
+import { YOKAI, RECIPES, QUALITY, RESTAURANT, NORMAL_POOL, TREASURES, TOKENS, TIDE, GOAL, nextGoal, isBigTideDay, isMerchantDay } from '../data.js';
 import { makeYokai } from '../models/yokai.js';
 import { makeDish } from '../models/items.js';
 import { DECK, groundAt } from '../world/terrain.js';
@@ -59,9 +59,10 @@ class Guest {
     return this.big ? new THREE.Vector3(this.target.x, DECK.h, this.target.z - 0.8) : this.pos;
   }
 
-  serve() {
+  // The keeper serves out of the bag; the cooking robot brings the dish it is carrying (`carried` = its quality).
+  serve(carried = null) {
     const g = this.game;
-    const q = takeDish(g.state, this.order);
+    const q = carried === null ? takeDish(g.state, this.order) : carried;
     if (q === null) return false;
     this.servedQ = q;
     this.state = 'eat';
@@ -117,10 +118,14 @@ class Guest {
       st.stats.favor += rw.favor;
       if (rw.token) st.tokens[rw.token] = (st.tokens[rw.token] || 0) + 1;
       g.fx.hearts(this.pos.clone().setY(this.pos.y + 1.5), 8);
+      // Word gets round: the next big yokai expects a little more of the island than this one did.
+      st.bigServed = (st.bigServed || 0) + 1;
+      st.goal = nextGoal(st.favor, st.bigServed);
       if (!g.tutorial.onBigDone(this, rw)) {
         const lines = this.def.thanks.map((text) => ({ name: this.def.name, text }));
         if (rw.token) lines.push({ name: '', text: `获得了「${TOKENS[rw.token].name}」和 ${rw.favor} 点好感。攒够材料，就去灯塔把它升上去。` });
         else lines.push({ name: '', text: `${this.def.name}吃得很满足，留下了 ${rw.favor} 点好感。明天退潮，沙滩上会热闹得多。` });
+        lines.push({ name: '炭炭', text: `下一位大妖的眼光更高：好感要攒到 ${st.goal.favor}，氛围要摆到 ${st.goal.atmos}，它才肯在大潮那天上岸。目标就写在右上角的数字旁边。` });
         g.audio.play('upgrade');
         g.ui.dialog(lines);
       }
@@ -135,7 +140,10 @@ class Guest {
         if (isMerchantDay(st.day + 1)) lines.push({ name: '小汐', text: '明天会有人类的商船靠岸。你拿去给行商看看，说不定能换到好东西。' });
         g.ui.dialog(lines);
       } else {
-        const id = pick(Object.keys(TREASURES));
+        // A treasure the keeper has no use for yet comes first, so every trade at the merchant's can be reached.
+        const all = Object.keys(TREASURES);
+        const fresh = all.filter((k) => !st.tools[TREASURES[k].trade] && !st.treasures[k]);
+        const id = pick(fresh.length ? fresh : all);
         st.treasures[id] = (st.treasures[id] || 0) + 1;
         g.ui.banner(`${this.def.name}送给你一件宝贝：「${TREASURES[id].name}」`, 'gift', TREASURES[id].hint);
         g.audio.play('notify');
@@ -287,7 +295,12 @@ export class Restaurant {
     this.spawned = 0;
     this.specialAt = st.day > 2 && !isBigTideDay(st.day) && Math.random() < RESTAURANT.specialChance ? rand(25, 90) : -1;
     // The big yokai comes first on a spring tide, and has the island to itself until it has eaten.
-    this.bigAt = isBigTideDay(st.day) ? 12 : -1;
+    // It only comes ashore if the island has earned it (see GOAL); otherwise it lingers off the coast and
+    // the small guests come as on any other day, until the keeper makes up what is missing.
+    const bigDay = isBigTideDay(st.day);
+    const ready = g.goalMet();
+    this.bigAt = bigDay && ready ? 12 : -1;
+    this.bigWait = bigDay && !ready;
     this.bigGuest = null;
     this.dayT = 0;
   }
@@ -364,6 +377,12 @@ export class Restaurant {
         this.specialAt = -1;
         const gu = this.spawn('hermit');
         if (gu) this.announceSpecial(gu);
+      }
+      if (this.bigWait && g.state.phase === 'day' && this.dayT < GOAL.latest && g.goalMet()) {
+        this.bigWait = false;
+        this.bigAt = this.dayT + 5;
+        g.ui.banner('好感和氛围都够了！', 'big', '外海的大妖掉头往岛上来了', 5);
+        g.audio.play('notify');
       }
       if (this.bigAt > 0 && this.dayT > this.bigAt) {
         this.bigAt = -1;

@@ -17,7 +17,11 @@ export function newState() {
     furniture: {},
     treasures: {},
     tokens: {},
-    tools: { robot: false, pot: false, net: false, bell: false },
+    tools: { robot: false, chef: false, pot: false, net: false, bell: false },
+    robotLv: 1,
+    // What the next big yokai wants to see before it comes ashore ({ favor, atmos }); null until one has been served.
+    goal: null,
+    bigServed: 0,
     buildings: [],
     gifts: [],
     stolen: [],

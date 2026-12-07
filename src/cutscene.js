@@ -43,7 +43,8 @@ void main(){
   col += yk * inside * uGlow * (0.22 + 0.6 * swirl * n);
   col += vec3(0.8, 1.0, 0.95) * smoothstep(0.86, 0.97, noise(vP * 2.2 + uTime * 0.15)) * inside * uGlow * 0.3;
   // The line of light the lamps draw between them
-  float line = exp(-pow((r - uR) * 2.4, 2.0));
+  float dr = (r - uR) * 2.4;
+  float line = exp(-dr * dr);
   col += vec3(1.0, 0.74, 0.36) * line * uRing * (0.42 + 0.16 * sin(ang * 24.0 - uTime * 2.0));
   col = mix(col, vec3(0.0018, 0.003, 0.0144), smoothstep(50.0, 140.0, r));
   gl_FragColor = vec4(col, 1.0);
@@ -110,7 +111,7 @@ function buildLegend() {
   beamGeo.rotateX(-Math.PI / 2);
   const beamShader = {
     vertexShader: 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
-    fragmentShader: 'uniform float uOpacity; varying vec2 vUv; void main(){ gl_FragColor = vec4(1.0, 0.84, 0.56, uOpacity * pow(vUv.y, 1.7)); }',
+    fragmentShader: 'uniform float uOpacity; varying vec2 vUv; void main(){ gl_FragColor = vec4(1.0, 0.84, 0.56, uOpacity * pow(clamp(vUv.y, 0.0, 1.0), 1.7)); }',
   };
   const bushGeo = new THREE.SphereGeometry(0.34, 10, 8);
   const bush = smooth('#5c9a52');

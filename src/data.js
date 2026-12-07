@@ -22,8 +22,22 @@ export const ITEMS = {
   stone: { name: '石料', kind: 'mat', lv: 99, color: '#c2bdb2', desc: '妈妈留下的石料，打地基用的。' },
 };
 
-// What Mum left under the lighthouse: enough to repair the lamp, raise the hall and furnish it.
-export const STARTER = { wood: 26, iron: 3, copper: 2, stone: 6, fish: 4, kelp: 3, clam: 3 };
+// What Mum left under the lighthouse: enough to repair the lamp, raise the hall, furnish it,
+// and still have a good pile over for dressing the deck on the first morning.
+export const STARTER = { wood: 44, iron: 5, copper: 2, stone: 6, fish: 4, kelp: 3, clam: 3 };
+
+// How much atmosphere the stove spirit asks for before it lets the first guest in.
+export const DAY1_ATMOS = 5;
+
+// A big yokai only comes ashore on a spring tide if the island looks worth the trip: enough favour
+// earned in total, and a hall dressed well enough. The first one (the whale) comes for old times' sake;
+// every one after that sets the bar for the next. `favorStep` is roughly one good day of small guests.
+export const GOAL = { favorStep: [70, 120, 170], atmos: [8, 12, 16, 20], latest: 105 };
+export function nextGoal(favor, served) {
+  const i = Math.max(0, served - 1);
+  const step = GOAL.favorStep[Math.min(i, GOAL.favorStep.length - 1)];
+  return { favor: Math.ceil((favor + step) / 10) * 10, atmos: GOAL.atmos[Math.min(i, GOAL.atmos.length - 1)] };
+}
 
 export const HALL = {
   name: '交界食堂',
@@ -125,20 +139,34 @@ export const TREASURES = {
   bell: { name: '醒神铃', hint: '据说做机器的工坊很想要它：摇一摇，整夜都不困。', trade: 'robot', icon: '铃' },
   pearl: { name: '忆往珠', hint: '据说开馆子的老厨子很想要它：能尝到过去的味道。', trade: 'pot', icon: '珠' },
   mirage: { name: '蜃气贝', hint: '据说跑船的渔队很想要它：能看见海里藏着什么。', trade: 'net', icon: '贝' },
+  conch: { name: '潮音螺', hint: '据说做机器的工坊也想要它：贴在耳边，能听见客人心里想吃什么。', trade: 'chef', icon: '螺' },
 };
 
 export const TOOLS = {
-  robot: { name: '赶海机器人', from: '机械工坊', desc: '每天退潮时自动帮你捡沙滩上的东西。' },
-  pot: { name: '名厨铜锅', from: '老厨子', desc: '随身炉做菜速度翻倍。' },
+  robot: { name: '赶海机器人', from: '机械工坊', desc: '退潮时自己去沙滩捡东西。背篓很小，装满就得送回木台西边的货箱，再回去捡。' },
+  chef: { name: '掌勺机器人', from: '机械工坊', desc: '看得懂客人想吃什么：有灶台就上灶台做，没有就找炭炭做，做好了自己端上桌。' },
+  pot: { name: '名厨铜锅', from: '老厨子', desc: '做菜速度翻倍（炭炭和灶台都算）。' },
   net: { name: '大渔网', from: '渔队', desc: '每次潮水带来的东西多 40%。' },
   bell: { name: '驱妖铃', from: '行商', desc: '守夜时挥灯的范围更大、威力翻倍。' },
 };
+
+// The gleaner starts out with a one-find basket; the merchant fits bigger ones, a size at a time.
+export const ROBOT = {
+  speed: 3.4,
+  carry: [1, 2, 4],
+  upgrades: [{ cost: 40, name: '双格背篓' }, { cost: 90, name: '四格大背篓' }],
+};
+export const robotCarry = (lv) => ROBOT.carry[Math.min(ROBOT.carry.length, Math.max(1, lv || 1)) - 1];
+
+export const CHEF = { speed: 3.1 };
 
 export const MERCHANT_GOODS = [
   { id: 'oil', name: '灯油桶', desc: '灯油 +4', cost: 8 },
   { id: 'wood', name: '木料一捆', desc: '漂流木 ×3', cost: 6 },
   { id: 'iron', name: '铁件一捆', desc: '沉船铁件 ×2', cost: 9 },
   { id: 'bell', name: '驱妖铃', desc: TOOLS.bell.desc, cost: 30, once: true },
+  // Priced and described by the robot's current level (see ROBOT.upgrades).
+  { id: 'robotUp', name: '背篓改装', desc: '', cost: 0 },
 ];
 
 export const LIGHTHOUSE = {
@@ -165,8 +193,9 @@ export const BUILDINGS = {
   flowerBox: { name: '花箱', cost: { wood: 2 }, atmos: 1, desc: '一箱岛上的野花。氛围 +1' },
   andon: { name: '行灯', cost: { wood: 1, algae: 1 }, atmos: 2, desc: '纸糊的落地灯，夜里很暖。氛围 +2' },
   sakuraPot: { name: '盆栽樱', cost: { wood: 2, clam: 1 }, atmos: 2, desc: '一小株四季都开的樱。氛围 +2' },
+  kamado: { name: '灶台', cost: { wood: 3, iron: 2 }, atmos: 1, stove: true, desc: '掌勺机器人的灶：它在这里自己开火，不用排炭炭的队。氛围 +1' },
 };
-export const BUILD_ORDER = ['table', 'fence', 'flowerBox', 'andon', 'lanternPost', 'stoneLantern', 'pine', 'sakuraPot', 'chime'];
+export const BUILD_ORDER = ['table', 'fence', 'flowerBox', 'andon', 'lanternPost', 'stoneLantern', 'pine', 'sakuraPot', 'chime', 'kamado'];
 
 // A day runs: high tide and business -> evening ebb and beachcombing -> night.
 export const PHASES = {

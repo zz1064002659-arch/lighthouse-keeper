@@ -75,10 +75,10 @@ void main() {
   float calm = smoothstep(260.0, 40.0, length(vWorld - cameraPosition));
   n = normalize(n + vec3(rip.x, 0.0, rip.y) * 0.05 * calm);
   vec3 v = normalize(cameraPosition - vWorld);
-  float fres = pow(1.0 - max(dot(n, v), 0.0), 3.0);
+  float fres = pow(clamp(1.0 - dot(n, v), 0.0, 1.0), 3.0);
   col = mix(col, uSky, fres * 0.62);
   vec3 hv = normalize(uSunDir + v);
-  float nh = max(dot(n, hv), 0.0);
+  float nh = clamp(dot(n, hv), 0.0, 1.0);
   // Moonlight lays a soft path on the water rather than a white sheet.
   col += uSunColor * (pow(nh, 260.0) * 2.4 + pow(nh, 36.0) * 0.16) * (1.0 - uNight * 0.72);
 

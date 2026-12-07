@@ -164,6 +164,69 @@ button:not(.primary) kbd { background: rgba(60, 40, 20, 0.08); border-color: rgb
 .stat .v small { font-size: 13px; color: var(--ink3); font-weight: 400; margin-left: 1px; }
 .stat .k { font-size: 11px; color: var(--ink2); letter-spacing: 1px; margin-top: 2px; white-space: nowrap; }
 .stat .v .warn, .stat .v.warn { color: var(--red); }
+/* Targets for drawing the next big yokai ashore, written beside the figures they are measured against. */
+.stat .v small.goal { font-size: 14px; font-weight: 700; color: #c47a1e; margin-left: 4px; white-space: nowrap; }
+.stat .v small.goal:empty { display: none; }
+.stat .v small.goal.met { color: var(--green); }
+.stat .v small.goal .ic { width: 14px; height: 14px; margin: -3px 0 0 3px; }
+.stat .v { white-space: nowrap; }
+.goalchip {
+  padding: 4px 14px 5px 10px; border-radius: 999px; font-size: 12.5px; letter-spacing: 0.5px; color: #fff4dc; white-space: nowrap;
+  background: rgba(96, 52, 14, 0.78); backdrop-filter: blur(8px); box-shadow: 0 0 0 1px rgba(255, 214, 140, 0.4), 0 4px 14px rgba(30, 20, 8, 0.2);
+  transition: opacity 0.4s;
+}
+.goalchip b { color: #ffd98a; font-weight: 700; }
+.goalchip.met { background: rgba(34, 84, 48, 0.78); box-shadow: 0 0 0 1px rgba(170, 230, 180, 0.45), 0 4px 14px rgba(30, 20, 8, 0.2); }
+.goalchip .ic { width: 17px; height: 17px; margin: -3px 5px 0 0; }
+.hud.pre-stash .goalchip { display: none; }
+.hud.cinematic .goalchip { opacity: 0; }
+
+/* ---------- The clock in the middle of the top edge ---------- */
+.dial {
+  position: absolute; top: 14px; left: 50%; transform: translateX(-50%); display: flex; flex-direction: column; align-items: center; gap: 7px;
+  pointer-events: none; transition: opacity 0.4s;
+  --dc: #e9a93a; --df: #fffaf0; --dh: #3b2a20; --dt: rgba(59, 42, 32, 0.55);
+}
+.dial[data-phase="ebb"] { --dc: #ea7440; --df: #fff0e0; }
+.dial[data-phase="night"] { --dc: #8f9df0; --df: #262d5c; --dh: #f6eeda; --dt: rgba(246, 238, 218, 0.6); }
+.dial-body { position: relative; width: 84px; height: 84px; zoom: 1.25; filter: drop-shadow(0 6px 10px rgba(30, 20, 8, 0.28)); }
+.dial-face {
+  position: absolute; inset: 0; border-radius: 50%; background: var(--df); overflow: hidden;
+  box-shadow: inset 0 0 0 3px var(--outline), inset 0 0 0 6.5px var(--dc), inset 0 0 0 8px var(--outline);
+  transition: background 0.8s;
+}
+.dial-sweep {
+  position: absolute; inset: 8px; border-radius: 50%; opacity: 0.34;
+  background: conic-gradient(var(--dc) var(--p, 0deg), transparent 0);
+}
+.dial-ticks { position: absolute; inset: 0; width: 100%; height: 100%; }
+.dial-ticks path { stroke: var(--dt); stroke-linecap: round; }
+.dial-ic { position: absolute; left: 50%; top: 56%; width: 22px; height: 22px; margin-left: -11px; opacity: 0.9; }
+.dial-ic .ic { width: 22px; height: 22px; }
+.dial-hand, .dial-sec { position: absolute; left: 50%; bottom: 50%; transform-origin: 50% 100%; border-radius: 3px; }
+.dial-hand { width: 5px; height: 27px; margin-left: -2.5px; background: var(--dh); box-shadow: 0 0 0 1px var(--df); }
+.dial-sec { width: 2px; height: 32px; margin-left: -1px; background: var(--red); transition: transform 0.22s cubic-bezier(0.3, 2.4, 0.6, 1); }
+.dial-pin { position: absolute; left: 50%; top: 50%; width: 9px; height: 9px; margin: -4.5px 0 0 -4.5px; border-radius: 50%; background: var(--red); box-shadow: 0 0 0 2px var(--outline); }
+.dial-bell { position: absolute; top: -7px; width: 24px; height: 17px; border-radius: 14px 14px 4px 4px; background: var(--dc); box-shadow: inset 0 0 0 2.5px var(--outline); transition: background 0.8s; }
+.dial-bell.l { left: 5px; transform: rotate(-34deg); }
+.dial-bell.r { right: 5px; transform: rotate(34deg); }
+.dial-foot { position: absolute; bottom: -5px; width: 7px; height: 14px; border-radius: 4px; background: var(--outline); }
+.dial-foot.l { left: 13px; transform: rotate(32deg); }
+.dial-foot.r { right: 13px; transform: rotate(-32deg); }
+.dial-cap {
+  display: flex; align-items: baseline; gap: 6px; padding: 3px 15px 4px; border-radius: 999px; white-space: nowrap;
+  background: rgba(28, 22, 16, 0.62); backdrop-filter: blur(8px); color: #fff6e4; font-size: 13px; letter-spacing: 1px;
+  box-shadow: 0 0 0 1px rgba(255, 244, 220, 0.22), 0 4px 12px rgba(20, 14, 6, 0.22);
+}
+.dial-cap b { font-family: var(--serif); font-size: 22px; letter-spacing: 1.5px; font-variant-numeric: tabular-nums; color: #ffe2a0; line-height: 1.1; }
+.dial.held .dial-sec { opacity: 0; }
+.dial.held .dial-cap { font-size: 12px; }
+.dial.urgent .dial-body { animation: dialRing 0.55s ease-in-out infinite; }
+.dial.urgent .dial-cap { background: rgba(190, 52, 36, 0.9); }
+.dial.urgent .dial-cap b { color: #fff; }
+@keyframes dialRing { 0%, 100% { transform: rotate(0); } 20% { transform: rotate(-7deg); } 40% { transform: rotate(7deg); } 60% { transform: rotate(-5deg); } 80% { transform: rotate(5deg); } }
+.hud.cinematic .dial { opacity: 0; }
+
 .oilbar { width: 78px; height: 4px; background: var(--line); border-radius: 2px; margin-top: 3px; position: relative; }
 .oilbar > div { height: 100%; background: linear-gradient(90deg, #ffd27a, #f0a040); border-radius: 2px; box-shadow: 0 0 6px rgba(255, 190, 90, 0.6); }
 .oilbar > i { position: absolute; top: -3px; width: 2px; height: 10px; background: var(--red); border-radius: 1px; }
@@ -229,7 +292,7 @@ button:not(.primary) kbd { background: rgba(60, 40, 20, 0.08); border-color: rgb
 .prompt:empty { display: none; }
 
 /* ---------- Banners & toasts ---------- */
-.banners { position: absolute; top: 20px; left: 50%; transform: translateX(-50%); display: flex; flex-direction: column; gap: 10px; align-items: center; }
+.banners { position: absolute; top: 172px; left: 50%; transform: translateX(-50%); display: flex; flex-direction: column; gap: 10px; align-items: center; }
 .banner {
   min-width: 340px; max-width: 600px; padding: 12px 34px 13px; text-align: center; font-family: var(--serif); font-size: 19px; font-weight: 700; letter-spacing: 2px;
   display: flex; align-items: center; justify-content: center; gap: 14px;
@@ -284,6 +347,8 @@ button:not(.primary) kbd { background: rgba(60, 40, 20, 0.08); border-color: rgb
 .bubble .order.ready { box-shadow: 0 0 0 2.5px #5cbf6a, 0 0 18px rgba(92, 191, 106, 0.55), 0 4px 14px rgba(0, 0, 0, 0.22); }
 .bubble .order.ready .dish-icon { animation: bob 0.9s ease-in-out infinite; }
 .bubble .order.urgent { animation: shake 0.5s infinite; }
+.bubble .order.chef { box-shadow: 0 0 0 2px #e9a93a, 0 4px 14px rgba(0, 0, 0, 0.22); font-weight: 500; color: var(--ink2); }
+.bubble .order.chef .pat > div { background: linear-gradient(90deg, #f0c040, #e9813f); }
 .bubble .dish-icon {
   width: 38px; height: 38px; border-radius: 50%; display: flex; align-items: center; justify-content: center;
   background: radial-gradient(circle at 35% 28%, #fff, color-mix(in srgb, var(--tint, #efe4cc) 60%, #fff));
@@ -313,6 +378,7 @@ button:not(.primary) kbd { background: rgba(60, 40, 20, 0.08); border-color: rgb
   background: rgba(252, 247, 236, 0.95); animation: panelIn 0.3s cubic-bezier(0.2, 0.9, 0.2, 1);
 }
 .panel.p-stove { width: min(680px, 94vw); }
+.panel.p-merchant { max-height: min(94vh, 940px); }
 .panel::-webkit-scrollbar { width: 6px; }
 .panel::-webkit-scrollbar-thumb { background: var(--line); border-radius: 3px; }
 @keyframes panelIn { from { opacity: 0; transform: translateY(18px) scale(0.97); } to { opacity: 1; transform: none; } }
@@ -537,6 +603,13 @@ button:not(.primary) kbd { background: rgba(60, 40, 20, 0.08); border-color: rgb
 .tr-arrow .ic { width: 20px; height: 20px; opacity: 0.55; }
 .tr-body { flex: 1; min-width: 0; margin-left: 4px; }
 .tr-body .src { font-size: 11px; color: var(--ink3); margin-top: 2px; }
+.trade.upg { margin-top: 0; }
+.trade.upg .tr-body { flex: 1; min-width: 0; }
+.trade.upg .need b { color: var(--red); }
+.trade.upg.locked .tile .ic svg { filter: grayscale(1) opacity(0.4); }
+.trade .sizes { display: flex; align-items: center; gap: 5px; }
+.trade .sizes i { font-style: normal; display: inline-flex; align-items: center; justify-content: center; width: 20px; height: 20px; border-radius: 6px; font-size: 12px; font-weight: 700; color: var(--ink3); background: rgba(120, 100, 80, 0.12); }
+.trade .sizes i.on { color: #fff; background: #e9813f; }
 .ggrid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; }
 .good { display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 10px 6px; border-radius: 16px; background: rgba(255, 255, 255, 0.6); text-align: center; box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.8); }
 .good .name { font-size: 13px; }
@@ -644,6 +717,9 @@ button.price.short { color: var(--red); }
 .sumgrid.four { grid-template-columns: repeat(4, 1fr); }
 .modal p.rule { font-size: 13px; color: var(--ink2); text-align: center; letter-spacing: 1px; }
 .modal p.rule .ic { vertical-align: -3px; margin-right: 3px; }
+.modal p.rule.goal { margin-top: -4px; }
+.modal p.rule.goal b { color: var(--ink); font-family: var(--serif); font-size: 15px; }
+.modal p.rule.goal .ic:last-child, .modal p.rule.goal b + .ic { margin: 0 0 0 3px; }
 .sumgrid > div { display: flex; flex-direction: column; align-items: center; text-align: center; background: rgba(255, 255, 255, 0.6); border-radius: 16px; padding: 12px 8px 10px; box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.8); }
 .sumgrid .ic { width: 44px; height: 44px; }
 .sumgrid b { display: block; font-family: var(--serif); font-size: 30px; line-height: 1.2; }
@@ -668,7 +744,7 @@ button.price.short { color: var(--red); }
 
 /* ---------- Raid HUD ---------- */
 .raid {
-  position: absolute; top: 104px; left: 50%; transform: translateX(-50%); padding: 8px 22px 8px 12px; background: rgba(24, 18, 52, 0.72); backdrop-filter: blur(10px);
+  position: absolute; top: 172px; left: 50%; transform: translateX(-50%); padding: 8px 22px 8px 12px; background: rgba(24, 18, 52, 0.72); backdrop-filter: blur(10px);
   color: #ffe6a0; border-radius: 16px; font-size: 16px; letter-spacing: 1px; box-shadow: 0 0 0 1px rgba(255, 230, 160, 0.25), 0 10px 30px rgba(0, 0, 0, 0.3);
   display: flex; align-items: center; gap: 12px;
 }
@@ -712,8 +788,10 @@ button.price.short { color: var(--red); }
 
 .hidden { display: none !important; }
 
-/* On narrower windows the banner drops below the top row instead of covering the stats. */
-@media (max-width: 1640px) { .banners { top: 86px; } }
+/* Banners sit under the clock; during a raid, under the raid notice as well. */
+.hud.raiding ~ .banners { top: 254px; }
+/* On narrower windows the stats card reaches the middle: the clock moves in beside the day card. */
+@media (max-width: 1500px) { .dial { left: 388px; } }
 @media (max-width: 1100px) {
   .banners { left: calc(50% + 70px); }
   .banner { min-width: 280px; max-width: min(520px, calc(100vw - 330px)); padding: 10px 28px 11px; font-size: 17px; }

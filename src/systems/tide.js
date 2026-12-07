@@ -176,7 +176,9 @@ export class TideSystem {
         if (f.t >= 1) {
           g.scene.remove(it.mesh);
           this.items.splice(i, 1);
-          this.grant(it);
+          // The keeper pockets a find on the spot; the gleaner only stows it and still has to carry it home.
+          if (f.collector.stow) f.collector.stow(it);
+          else this.grant(it);
         }
         continue;
       }

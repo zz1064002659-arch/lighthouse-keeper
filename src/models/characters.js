@@ -316,12 +316,14 @@ export function makeBoat() {
   return g;
 }
 
-// A wind-up gleaner from the human side.
-export function makeRobotModel() {
+// A wind-up helper from the human side. The gleaner carries a basket on its back; the cook (kind 'chef')
+// wears a toque and a red apron and holds a tray out in front.
+export function makeRobotModel(kind = 'gleaner') {
+  const chef = kind === 'chef';
   const root = new THREE.Group();
   const shell = smooth('#eef0ea', { roughness: 0.35, metalness: 0.15 });
   const dark = smooth('#3d4250', { roughness: 0.5, metalness: 0.3 });
-  const accent = smooth('#e9813f');
+  const accent = smooth(chef ? '#d2452f' : '#e9813f');
   part(new THREE.CapsuleGeometry(0.3, 0.2, 6, 18), shell, 0, 0.58, 0, root, 1, 1, 0.92);
   part(new THREE.TorusGeometry(0.3, 0.03, 8, 22), accent, 0, 0.5, 0, root, 1, 0.92, 1).rotation.x = Math.PI / 2;
   part(S(0.27, 22, 16), shell, 0, 1.08, 0, root, 1.05, 0.82, 1);
@@ -333,22 +335,50 @@ export function makeRobotModel() {
     e.userData.noOutline = true;
     e.castShadow = false;
   }
-  part(new THREE.CylinderGeometry(0.014, 0.014, 0.26, 6), dark, 0, 1.4, 0, root);
-  const tip = part(S(0.055, 12, 8), new THREE.MeshStandardMaterial({ color: '#e9813f', emissive: '#000000', emissiveIntensity: 2 }), 0, 1.55, 0, root);
+  const tipMat = new THREE.MeshStandardMaterial({ color: chef ? '#d2452f' : '#e9813f', emissive: '#000000', emissiveIntensity: 2 });
+  let tip;
+  if (chef) {
+    // Toque: a pleated band and a puffed crown, with the signal bulb pinned to the front of the band.
+    const cloth = smooth('#fffaf2', { roughness: 0.9 });
+    part(new THREE.CylinderGeometry(0.2, 0.19, 0.2, 18), cloth, 0, 1.36, 0, root);
+    part(S(0.24, 18, 12), cloth, 0, 1.52, 0, root, 1, 0.62, 1);
+    for (let i = 0; i < 5; i++) {
+      const a = (i / 5) * Math.PI * 2;
+      part(S(0.1, 10, 8), cloth, Math.cos(a) * 0.15, 1.53, Math.sin(a) * 0.15, root, 1, 0.75, 1).userData.noOutline = true;
+    }
+    tip = part(S(0.04, 10, 8), tipMat, 0, 1.34, 0.2, root);
+    // Apron.
+    part(S(0.27, 16, 10), accent, 0, 0.55, 0.1, root, 0.92, 0.9, 0.75);
+  } else {
+    part(new THREE.CylinderGeometry(0.014, 0.014, 0.26, 6), dark, 0, 1.4, 0, root);
+    tip = part(S(0.055, 12, 8), tipMat, 0, 1.55, 0, root);
+  }
   for (const s of [-1, 1]) {
     const tread = part(new THREE.CapsuleGeometry(0.11, 0.36, 4, 12), dark, s * 0.3, 0.13, 0, root, 0.75, 1, 1);
     tread.rotation.x = Math.PI / 2;
     for (const z of [-0.18, 0, 0.18]) part(new THREE.CylinderGeometry(0.06, 0.06, 0.02, 10), accent, s * 0.385, 0.13, z, root).rotation.z = Math.PI / 2;
-    const arm = part(new THREE.CapsuleGeometry(0.04, 0.2, 4, 8), dark, s * 0.36, 0.62, 0.12, root);
-    arm.rotation.x = -1.0;
-    part(S(0.06, 10, 8), accent, s * 0.36, 0.56, 0.27, root);
+    const arm = part(new THREE.CapsuleGeometry(0.04, 0.2, 4, 8), dark, s * (chef ? 0.3 : 0.36), 0.62, 0.12, root);
+    arm.rotation.x = chef ? -1.35 : -1.0;
+    part(S(0.06, 10, 8), chef ? smooth('#fffaf2') : accent, s * (chef ? 0.3 : 0.36), chef ? 0.61 : 0.56, chef ? 0.3 : 0.27, root);
   }
-  const basket = part(new THREE.CylinderGeometry(0.2, 0.16, 0.26, 16, 1, true), new THREE.MeshStandardMaterial({ color: '#b98a4e', side: THREE.DoubleSide, roughness: 0.9 }), 0, 0.72, -0.38, root);
-  part(new THREE.TorusGeometry(0.2, 0.02, 6, 16), smooth('#8f6534'), 0, 0.13, 0, basket).rotation.x = Math.PI / 2;
+  let basket = null;
+  let tray = null;
+  if (chef) {
+    // The tray it carries dishes on; whatever is being served is parented to it.
+    tray = new THREE.Group();
+    tray.position.set(0, 0.68, 0.42);
+    root.add(tray);
+    const steel = smooth('#cfd6dc', { roughness: 0.25, metalness: 0.6 });
+    part(new THREE.CylinderGeometry(0.21, 0.18, 0.025, 20), steel, 0, 0, 0, tray);
+    part(new THREE.TorusGeometry(0.21, 0.012, 6, 22), steel, 0, 0.012, 0, tray).rotation.x = Math.PI / 2;
+  } else {
+    basket = part(new THREE.CylinderGeometry(0.2, 0.16, 0.26, 16, 1, true), new THREE.MeshStandardMaterial({ color: '#b98a4e', side: THREE.DoubleSide, roughness: 0.9 }), 0, 0.72, -0.38, root);
+    part(new THREE.TorusGeometry(0.2, 0.02, 6, 16), smooth('#8f6534'), 0, 0.13, 0, basket).rotation.x = Math.PI / 2;
+  }
   const key = part(new THREE.TorusGeometry(0.07, 0.02, 6, 14), accent, 0.33, 0.78, -0.12, root);
   key.rotation.y = Math.PI / 2;
   addOutline(root, 0.014);
-  return { root, tip };
+  return { root, tip, basket, tray };
 }
 
 // ---------- night raiders: the sea's own rank and file ----------

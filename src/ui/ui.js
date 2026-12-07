@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import {
   ITEMS, RECIPES, LIGHTHOUSE, BUILDINGS, BUILD_ORDER, EXPAND, RAIDERS, RESTAURANT, TREASURES, TOKENS, TOOLS, MERCHANT_GOODS, PHASES, HALL,
-  isBigTideDay, isMerchantDay, favorBonus,
+  ROBOT, robotCarry, isBigTideDay, isMerchantDay, favorBonus,
 } from '../data.js';
 import { itemCount, dishCount, canAfford } from '../state.js';
 import { TIDES } from '../world/terrain.js';
@@ -15,11 +15,19 @@ const h = (html) => {
 };
 
 const ITEM_ORDER = ['fish', 'kelp', 'clam', 'shrimp', 'grape', 'snail', 'moonfish', 'wood', 'iron', 'copper', 'stone', 'algae'];
-const GOOD_ICON = { oil: 'barrel', wood: 'wood', iron: 'iron', bell: 'tool_bell' };
+const GOOD_ICON = { oil: 'barrel', wood: 'wood', iron: 'iron', bell: 'tool_bell', robotUp: 'tool_robot' };
 const BUILD_TINT = {
   table: '#f0d9b8', lanternPost: '#ffd6c8', stoneLantern: '#e2e0d8', pine: '#d4e8cc', chime: '#d6ecf8',
-  fence: '#ffd9cc', flowerBox: '#dff0d0', andon: '#fff0c8', sakuraPot: '#ffe0ea',
+  fence: '#ffd9cc', flowerBox: '#dff0d0', andon: '#fff0c8', sakuraPot: '#ffe0ea', kamado: '#f4e2c4',
 };
+// Twelve ticks round the clock face, the quarters a little longer.
+const DIAL_TICKS = Array.from({ length: 12 }, (_, i) => {
+  const a = (i / 12) * Math.PI * 2;
+  const r0 = i % 3 ? 33.5 : 31;
+  const pt = (r) => `${(42 + Math.sin(a) * r).toFixed(1)} ${(42 - Math.cos(a) * r).toFixed(1)}`;
+  return `<path d="M${pt(r0)}L${pt(37)}" stroke-width="${i % 3 ? 1.6 : 2.6}"/>`;
+}).join('');
+const mmss = (s) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
 const fmt = (n) => `${Math.round(n * 10) / 10}`;
 const BANNER_ICON = { big: 'tide_spring', human: 'coin', gift: 'q1', special: 'q2', favor: 'favor', ebb: 'tide_neap' };
 const SPEAKERS = {
@@ -76,14 +84,29 @@ export class UI {
             <div class="card g-bubble"><b id="h-gname"></b><span id="h-obj"></span></div>
           </div>
         </div>
+        <div class="dial" id="h-dial">
+          <div class="dial-body">
+            <i class="dial-bell l"></i><i class="dial-bell r"></i><i class="dial-foot l"></i><i class="dial-foot r"></i>
+            <div class="dial-face">
+              <div class="dial-sweep" id="h-dialsweep"></div>
+              <svg viewBox="0 0 84 84" class="dial-ticks">${DIAL_TICKS}</svg>
+              <div class="dial-ic" id="h-dialic"></div>
+              <i class="dial-hand" id="h-dialhand"></i>
+              <i class="dial-sec" id="h-dialsec"></i>
+              <i class="dial-pin"></i>
+            </div>
+          </div>
+          <div class="dial-cap" id="h-dialcap"></div>
+        </div>
         <div class="hud-tr">
           <div class="card stats" id="h-stats">
-            <div class="stat">${icon('favor')}<div class="sv"><div class="v" id="h-favor">0</div><div class="k" id="h-favork">好感</div></div></div>
+            <div class="stat">${icon('favor')}<div class="sv"><div class="v"><span id="h-favor">0</span><small class="goal" id="h-favorgoal"></small></div><div class="k" id="h-favork">好感</div></div></div>
             <div class="stat" id="h-coinstat">${icon('coin')}<div class="sv"><div class="v" id="h-coins">0</div><div class="k">灵贝</div></div></div>
             <div class="stat">${icon('oil')}<div class="sv"><div class="v"><span id="h-oil">0</span><small id="h-oilcap"></small></div><div class="oilbar"><div id="h-oilbar"></div><i id="h-oilneed"></i></div><div class="k" id="h-oilk">灯油</div></div></div>
             <div class="stat">${icon('lighthouse')}<div class="sv"><div class="v" id="h-lv">1</div><div class="k" id="h-lvk">灯塔</div></div></div>
-            <div class="stat">${icon('atmos')}<div class="sv"><div class="v" id="h-atmos">0</div><div class="k">氛围</div></div></div>
+            <div class="stat">${icon('atmos')}<div class="sv"><div class="v"><span id="h-atmos">0</span><small class="goal" id="h-atmosgoal"></small></div><div class="k">氛围</div></div></div>
           </div>
+          <div class="goalchip hidden" id="h-goalchip"></div>
           <button class="stovebtn interactive" id="h-stovebtn" data-act="stove">${icon('spirit')}<span>炉灵</span><kbd>C</kbd></button>
         </div>
         <div class="keys" id="h-keys">
@@ -215,6 +238,7 @@ export class UI {
     this.setHTML('h-phaseic', icon(pic));
     const prog = g.tutorial.dayProgress() ?? g.phaseT / g.phaseDur;
     this.$('h-time').style.width = `${Math.min(100, prog * 100)}%`;
+    this.updateDial(clamp(prog, 0, 1), pic);
 
     // Tide gauge: where the waterline sits between the far flats and the grass.
     const big = isBigTideDay(st.day);
@@ -252,7 +276,27 @@ export class UI {
     this.$('h-lv').textContent = st.flags.repaired ? `Lv${st.lhLevel}` : '—';
     this.$('h-lvk').textContent = st.flags.repaired ? `灯塔 · ${lh.name}` : '灯塔 · 熄灭';
     const atmos = g.build.atmos();
-    this.$('h-atmos').textContent = atmos >= RESTAURANT.atmosCap ? `${RESTAURANT.atmosCap} 满` : fmt(atmos);
+    this.$('h-atmos').textContent = fmt(atmos);
+
+    // What the next big yokai wants to see, written right beside the two figures it is measured against.
+    const goal = g.goalView();
+    const mark = (id, target, ok) => {
+      const el = this.$(id);
+      el.classList.toggle('met', !!ok);
+      this.setHTML(id, target === null || target === undefined ? '' : `/ ${target}${ok ? icon('check', 'xs') : ''}`);
+    };
+    mark('h-favorgoal', goal?.favor, goal?.favorOk);
+    mark('h-atmosgoal', goal?.atmos, goal?.atmosOk);
+    const chip = this.$('h-goalchip');
+    chip.classList.toggle('hidden', !goal);
+    if (goal) {
+      chip.classList.toggle('met', goal.met);
+      let text;
+      if (goal.day1) text = `${icon('spirit', 'xs')}炭炭：氛围摆到 <b>${goal.atmos}</b> 就开门迎客`;
+      else if (goal.met) text = `${icon('tide_spring', 'xs')}好感、氛围都够了：${big && st.phase === 'day' ? '大妖今天就上岸' : '下次大潮，大妖会上岸'}`;
+      else text = `${icon('tide_spring', 'xs')}想引来下一位大妖：<b>${g.goalLack()}</b>`;
+      this.setHTML('h-goalchip', text);
+    }
 
     const obj = g.tutorial.objective();
     const key = `${obj.who}|${obj.text}|${obj.tail || ''}`;
@@ -275,12 +319,45 @@ export class UI {
     this.setWaypoint(obj.target || null, obj.near);
 
     const raid = this.$('h-raid');
+    hud.classList.toggle('raiding', st.phase === 'night' && g.night.mode === 'raid');
     if (st.phase === 'night' && g.night.mode === 'raid') {
       raid.classList.remove('hidden');
       this.setHTML('h-raid', `${icon('raider')}<div><b>守夜中</b> · ${RAIDERS}还剩 ${g.night.activeCount()} 只 · ${Math.ceil(g.night.timer)} 秒后天亮<small>靠近它们按 <kbd>空格</kbd> 或鼠标左键挥灯驱散，被抢走的东西能抢回来</small></div>`);
     } else raid.classList.add('hidden');
     this.root.querySelectorAll('[data-act="speed"]').forEach((b) => b.classList.toggle('on', Number(b.dataset.arg) === g.timeScale));
     this.$('h-mute').textContent = g.audio.muted ? '声音 关' : '声音 开';
+  }
+
+  // The clock in the middle of the top edge: one turn of the long hand is the current stretch of the day
+  // (business, ebb or night), the red hand ticks off the seconds, and the caption says what comes next.
+  updateDial(prog, phaseIcon) {
+    const g = this.game;
+    const st = g.state;
+    const dial = this.$('h-dial');
+    const held = st.phase === 'day' && g.tutorial.holdDay();
+    const nightIdle = st.phase === 'night' && !g.night.mode;
+    const left = Math.max(0, g.phaseDur - g.phaseT);
+    const running = !held && !nightIdle;
+    dial.dataset.phase = st.phase;
+    dial.classList.toggle('held', !running);
+    dial.classList.toggle('urgent', running && st.phase !== 'night' && left <= 15);
+    this.$('h-dialhand').style.transform = `rotate(${(prog * 360).toFixed(1)}deg)`;
+    this.$('h-dialsweep').style.setProperty('--p', `${(prog * 360).toFixed(1)}deg`);
+    // The seconds hand steps once a second of game time and never runs backwards within a phase.
+    const tickN = Math.floor(g.phaseT);
+    if (this._dialTick !== tickN) {
+      this._dialTick = tickN;
+      this.$('h-dialsec').style.transform = `rotate(${tickN * 6}deg)`;
+    }
+    this.setHTML('h-dialic', icon(phaseIcon));
+    let cap;
+    if (held) cap = g.tutorial.day1 ? '<span>不限时 · 跟着炭炭慢慢来</span>' : '<span>时间暂停 · 先招待好大妖</span>';
+    else if (nightIdle) cap = '<span>入夜了</span>';
+    else {
+      const next = st.phase === 'day' ? '后退潮' : st.phase === 'ebb' ? '后天黑' : '后天亮';
+      cap = `<b>${mmss(Math.ceil(left))}</b><span>${next}</span>`;
+    }
+    this.setHTML('h-dialcap', cap);
   }
 
   qualityLine(a) {
@@ -322,7 +399,12 @@ export class UI {
     const precious = [];
     for (const id in st.treasures) if (st.treasures[id] > 0) precious.push(this.slot(`tr_${id}`, '#f6d6a8', st.treasures[id], TREASURES[id].name, TREASURES[id].hint));
     for (const id in st.tokens) if (st.tokens[id] > 0) precious.push(this.slot(id, '#cfeef0', st.tokens[id], TOKENS[id].name, TOKENS[id].desc));
-    for (const id in st.tools) if (st.tools[id]) precious.push(this.slot(`tool_${id}`, '#d4e4f0', '', TOOLS[id].name, TOOLS[id].desc));
+    for (const id in st.tools) {
+      if (!st.tools[id] || !TOOLS[id]) continue;
+      const robot = id === 'robot';
+      const carry = robotCarry(st.robotLv);
+      precious.push(this.slot(`tool_${id}`, '#d4e4f0', robot ? `×${carry}` : '', TOOLS[id].name, robot ? `${TOOLS[id].desc}现在一趟能带 ${carry} 件；行商那里能换更大的背篓。` : TOOLS[id].desc));
+    }
     this.$('h-inv').innerHTML = `
       <div class="inv-group"><div class="label">食材</div><div class="inv-row">${itemSlots(food)}</div></div>
       <div class="inv-sep"></div>
@@ -688,7 +770,7 @@ export class UI {
       return `<div class="bcard ${built ? '' : 'locked'}" title="${d.desc}">
         <div class="tile" style="--tint:${BUILD_TINT[id]}">${icon(id)}${have ? `<span class="n">${have}</span>` : ''}</div>
         <div class="bc-body"><div class="name">${d.name}${d.edge ? '<em class="edge">贴边 · 不占格</em>' : ''}</div>
-          <div class="badge">${d.seat ? `${icon('seat', 'xs')}座位 +1` : `${icon('atmos', 'xs')}氛围 +${d.atmos}`}</div>
+          <div class="badge">${d.seat ? `${icon('seat', 'xs')}座位 +1` : `${icon('atmos', 'xs')}氛围 +${d.atmos}`}${d.stove ? `<em class="edge">${st.tools.chef ? '掌勺机器人的灶' : '要有掌勺机器人'}</em>` : ''}</div>
           <div class="chips">${this.chips(d.cost)}</div>
         </div>
         <div class="bc-btns">
@@ -778,7 +860,7 @@ export class UI {
         <div class="tr-body"><div class="name">${tool.name}</div><div class="need">${tool.desc}</div><div class="src">用「${t.name}」换${owned ? ' · 已拥有' : ''}</div></div>
         <button class="sm" ${n ? '' : 'disabled'} data-act="trade" data-arg="${id}">交换</button></div>`;
     }).join('');
-    const goods = MERCHANT_GOODS.map((x) => {
+    const goods = MERCHANT_GOODS.filter((x) => x.id !== 'robotUp').map((x) => {
       const owned = x.once && st.tools[x.id];
       const can = !owned && st.coins >= x.cost;
       return `<div class="good ${owned ? 'locked' : ''}">
@@ -786,9 +868,28 @@ export class UI {
         <div class="name">${x.name}</div><div class="need">${x.desc}</div>
         <button class="sm price ${can ? '' : 'short'}" ${can ? '' : 'disabled'} data-act="buy" data-arg="${x.id}">${owned ? '已有' : `${icon('coin', 'xs')}${x.cost}`}</button></div>`;
     }).join('');
+    // The gleaner's basket: one size up per purchase, priced by the size it has now.
+    const lv = st.robotLv || 1;
+    const up = ROBOT.upgrades[lv - 1];
+    const sizes = ROBOT.carry.map((n, i) => `<i class="${i < lv ? 'on' : ''}">${n}</i>`).join('');
+    let upName = up ? up.name : '背篓已经是最大的了';
+    let upDesc = up ? `赶海机器人一趟 ${robotCarry(lv)} 件 → <b>${robotCarry(lv + 1)} 件</b>` : `赶海机器人一趟能带回 ${robotCarry(lv)} 件`;
+    let upBtn = up ? `${icon('coin', 'xs')}${up.cost}` : '已是最大';
+    if (!st.tools.robot) {
+      upName = '背篓改装';
+      upDesc = '给赶海机器人换更大的背篓，一趟带回更多东西';
+      upBtn = '先换到机器人';
+    }
+    const upCan = st.tools.robot && up && st.coins >= up.cost;
+    const upgrade = `<div class="trade upg ${st.tools.robot ? '' : 'locked'}">
+        <div class="tile" style="--tint:#d4e4f0">${icon('tool_robot')}</div>
+        <div class="tr-body"><div class="name">${upName}</div><div class="need">${upDesc}</div><div class="src sizes">背篓 ${sizes} 件</div></div>
+        <button class="sm price ${upCan ? '' : 'short'}" ${upCan ? '' : 'disabled'} data-act="buy" data-arg="robotUp">${upBtn}</button></div>`;
     return `<h2><span>${icon('coin', 'hd')}行商的货摊</span><button class="x" data-act="close">关闭 <kbd>Esc</kbd></button></h2>
       <div class="hint quote">「妖怪的宝贝我都收。灵贝嘛……妖怪们不稀罕，我们人可稀罕得很。」</div>
-      <h3>以物易物</h3>${tr}<h3>灵贝购买 · 你有 ${icon('coin', 'xs')}${st.coins}</h3><div class="ggrid">${goods}</div>
+      <h3>以物易物</h3>${tr}
+      <h3>工坊改装 · 你有 ${icon('coin', 'xs')}${st.coins}</h3>${upgrade}
+      <h3>灵贝购买</h3><div class="ggrid">${goods}</div>
       <div class="hint">灵贝是妖怪回礼里夹带的小玩意儿，赶走${RAIDERS}也会掉。在妖怪那儿不值钱，只有人类行商收。</div>`;
   }
 }

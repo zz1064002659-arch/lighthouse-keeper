@@ -52,9 +52,9 @@ void main() {
     float wisp = smoothstep(0.5, 0.78, streak) * smoothstep(0.06, 0.34, h);
     col = mix(col, uCloud, wisp * 0.62);
   }
-  float s = max(dot(d, normalize(uSunDir)), 0.0);
+  float s = clamp(dot(d, normalize(uSunDir)), 0.0, 1.0);
   col += uSunColor * (pow(s, 600.0) * 4.0 + pow(s, 12.0) * 0.35);
-  float m = max(dot(d, normalize(uMoonDir)), 0.0);
+  float m = clamp(dot(d, normalize(uMoonDir)), 0.0, 1.0);
   float edge = 1.0 - 0.0007 * uMoonSize * uMoonSize;
   float disc = smoothstep(edge, edge + 0.00025, m);
   float moonVis = max(uStars, uMoonDay);

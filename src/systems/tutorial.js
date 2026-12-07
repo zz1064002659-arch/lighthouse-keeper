@@ -1,15 +1,17 @@
 import * as THREE from 'three';
 import { DECK, SHOP_POS } from '../world/terrain.js';
-import { LIGHTHOUSE, RECIPES, STARTER, ITEMS, TOKENS, RAIDERS, isBigTideDay, isMerchantDay } from '../data.js';
+import { LIGHTHOUSE, RECIPES, STARTER, ITEMS, TOKENS, RAIDERS, BUILDINGS, DAY1_ATMOS, isBigTideDay, isMerchantDay } from '../data.js';
 import { addItem, canAfford, dishCount, itemCount } from '../state.js';
 import { icon } from '../ui/icons.js';
 
 // The opening two days are a fixed story told by the stove spirit. Day 1 has no clock of its own:
 // the sun moves only when the keeper finishes a step.
-const DAY1 = ['letter', 'stash', 'waking', 'repair', 'hall', 'craft', 'place', 'decor', 'guest1', 'guests', 'wrap'];
-const CLOCK = { letter: 0.262, stash: 0.262, waking: 0.268, repair: 0.285, hall: 0.32, craft: 0.37, place: 0.405, decor: 0.435, guest1: 0.47, guests: 0.53, wrap: 0.6 };
-// What the keeper is asked to dress the hall with before the first guest: one of each.
+const DAY1 = ['letter', 'stash', 'waking', 'repair', 'hall', 'craft', 'place', 'decor', 'decor2', 'guest1', 'guests', 'wrap'];
+const CLOCK = { letter: 0.262, stash: 0.262, waking: 0.268, repair: 0.285, hall: 0.32, craft: 0.37, place: 0.405, decor: 0.43, decor2: 0.45, guest1: 0.47, guests: 0.53, wrap: 0.6 };
+// What the keeper is asked to dress the hall with before the first guest: one of each, to learn the two ways
+// of placing things. After that ('decor2') anything goes, as long as the atmosphere reaches DAY1_ATMOS.
 const DECOR = ['fence', 'flowerBox'];
+const fmt = (n) => `${Math.round(n * 10) / 10}`;
 const S = (text) => ({ name: '炭炭', text });
 const W = (text) => ({ name: '白鲸灵', text });
 const HUT_DOOR = new THREE.Vector3(SHOP_POS.x, DECK.h + 1.9, SHOP_POS.z + 3.1);
@@ -52,8 +54,13 @@ export class Tutorial {
     if (!this.day1) return '';
     const i = DAY1.indexOf(this.step);
     if (i <= 3) return '清晨 · 上岛';
-    if (i <= 7) return '上午 · 开张准备';
+    if (i <= DAY1.indexOf('decor2')) return '上午 · 开张准备';
     return '白天 · 涨潮营业';
+  }
+
+  // The atmosphere the spirit is asking for right now (first morning only), or null.
+  atmosGoal() {
+    return this.step === 'decor2' ? DAY1_ATMOS : null;
   }
 
   // Only tables may be made until the two needed for the first guests exist, then only the first decorations.
@@ -61,13 +68,13 @@ export class Tutorial {
   craftLocked(type) {
     if (this.step === 'craft' && type !== 'table') return '炭炭：先做食台！客人来了得有地方坐。';
     if (this.step === 'place' && type !== 'table') return '炭炭：先把两张食台摆上去再说！';
-    if (this.step === 'decor' && !DECOR.includes(type) && type !== 'table') return '炭炭：木头不多，先做一段栏杆和一盆花箱！';
+    if (this.step === 'decor' && !DECOR.includes(type) && type !== 'table') return '炭炭：先做一段栏杆和一盆花箱，学学怎么摆！别的等会儿随你挑。';
     return '';
   }
 
   // Timber is spoken for until the hall is standing and furnished.
   fuelLocked() {
-    return ['hall', 'craft', 'place', 'decor'].includes(this.step);
+    return ['hall', 'craft', 'place', 'decor', 'decor2'].includes(this.step);
   }
 
   owned(type) {
@@ -173,13 +180,31 @@ export class Tutorial {
       return;
     }
     if (this.step === 'decor' && DECOR.every((t) => this.placed(t) >= 1)) {
-      this.set('guest1');
       g.build.stop();
+      const have = g.build.atmos();
+      if (have >= DAY1_ATMOS) return this.openDoors();
+      this.set('decor2');
       g.ui.dialog([
-        S('好看！往后攒了木头，栏杆、花草、灯笼，想怎么摆就怎么摆。地方不够了，「建造」页最上面还能把木台扩大。'),
-        S('嘘——你闻，潮水的味道变了。有客人循着灯光来了！'),
-      ], () => this.queueGuest('jelly', ['skewer'], 0.5));
+        S(`好看！你瞧右上角那朵小花——「氛围」已经有 ${fmt(have)} 了。`),
+        S('氛围可不是摆着好看的：每高 1 点，客人上门就快一分，每道菜留下的好感也多一分。花一点木头，天天都赚回来。'),
+        S(`你妈妈留的木头还多着呢。再挑几样喜欢的摆上去，把氛围凑到 ${DAY1_ATMOS}——花箱、盆栽、灯笼、栏杆，哪样都行，我就开门迎客！`),
+      ]);
+      return;
     }
+    if (this.step === 'decor2' && g.build.atmos() >= DAY1_ATMOS) {
+      g.build.stop();
+      this.openDoors();
+    }
+  }
+
+  // The deck is dressed: the first guest is let in.
+  openDoors() {
+    const g = this.game;
+    this.set('guest1');
+    g.ui.dialog([
+      S('这才像样嘛！往后攒了木头就接着摆，氛围越高越好。地方不够了，「建造」页最上面还能把木台扩大。'),
+      S('嘘——你闻，潮水的味道变了。有客人循着灯光来了！'),
+    ], () => this.queueGuest('jelly', ['skewer'], 0.5));
   }
 
   queueGuest(type, orders, delay) {
@@ -250,11 +275,15 @@ export class Tutorial {
       W('而且，更亮的灯会把更深处的东西引上岸。退潮之后，你能捡到以前见不到的稀罕东西。'),
       W('灯要一直亮着啊，小五。下次大潮，我再来。'),
     ], () => (g.cine = null));
+    const goal = g.state.goal;
     g.ui.dialog([
       { name: '', text: `获得了「${TOKENS[rw.token].name}」，还有白鲸灵的 ${rw.favor} 点好感。` },
       S('记住咯，就两件事——'),
       S('好感，决定退潮后东西的「多少」；灯塔的等级，决定东西的「稀有」。灯塔没升级之前，稀罕货是不会上岸的。'),
-      S('等木头和铁件攒够了，就带着鳞片去灯塔把它升上去！好啦，小客人们也该到了——开张！'),
+      S('等木头和铁件攒够了，就带着鳞片去灯塔把它升上去！'),
+      S('还有一件要紧事。白鲸灵是看着你长大的，才头一个来捧场；别的大妖可没这么好说话——岛上得够热闹、够好看，它们才肯在大潮那天上岸。'),
+      S(`下一位大妖要看到：好感攒到 ${goal.favor}，氛围摆到 ${goal.atmos}。目标我写在右上角了，就在好感和氛围的数字旁边。`),
+      S('好感不难，把明天上门的客人都招待好就够了。氛围得靠你自己摆：灯笼、盆栽、栏杆，多摆几样。下一次大潮在第 5 天，来得及！好啦，小客人们也该到了——开张！'),
     ], () => {
       this.set('done');
       g.state.flags.tutorialDone = true;
@@ -353,6 +382,13 @@ export class Tutorial {
         if (g.build.type === 'fence') return { who: 'spirit', text: `栏杆装在格子的边线上：鼠标凑近哪条边，它就贴到哪条边。（${put}/2）` };
         return { who: 'spirit', text: `在木台的格子上点左键放下。（${put}/2）` };
       }
+      case 'decor2': {
+        const have = fmt(g.build.atmos());
+        const inBag = Object.keys(st.furniture).some((t) => st.furniture[t] > 0 && BUILDINGS[t] && !BUILDINGS[t].seat);
+        if (g.build.mode) return { who: 'spirit', text: `放下它，氛围就涨上去了。（氛围 ${have}/${DAY1_ATMOS}）` };
+        if (inBag) return { who: 'spirit', text: `做好的装饰在背包里，点一下，再摆到木台上。（氛围 ${have}/${DAY1_ATMOS}）` };
+        return { who: 'spirit', voiced: true, text: `再做几样装饰摆上去，把氛围凑到 ${DAY1_ATMOS}：花箱、盆栽、灯笼、栏杆都行。`, tail: `（氛围 ${have}/${DAY1_ATMOS}）` };
+      }
       case 'guest1':
       case 'guests': {
         if (this.pending.length && !g.build.seats().length) return { who: 'spirit', text: '食台都收起来啦？客人没地方坐，快摆一张回去！' };
@@ -413,10 +449,21 @@ export class Tutorial {
     const big = g.restaurant.guests.find((x) => x.big && x.state !== 'leave');
     if (big) return { who: 'spirit', text: `${big.def.name}来了！先把它招待好，小客人们会等一等的。` };
     if (isBigTideDay(st.day) && g.restaurant.bigAt > 0) return { who: 'spirit', text: '今天是大潮，大妖怪就要到了。' };
+    const lack = g.goalLack();
+    if (lack && g.restaurant.bigWait) return { who: 'spirit', text: `大妖在外海看着呢：${lack}。${this.lackTip()}今天补够了，它还会上岸！` };
     if (g.merchant.present) return { who: 'spirit', text: '人类的商船靠岸了，行商在码头尽头等着呢。' };
     if (isMerchantDay(st.day) && g.merchantAt > 0) return { who: 'spirit', text: '听说今天会有人类的商船经过。' };
     if (g.morning && g.tide.remaining() > 0) return { who: 'spirit', text: '潮水还没涨满，沙滩上还留着些东西。趁水漫上来之前去捡！' };
     if (!g.restaurant.guests.length && itemCount(st, 'wood') < 4) return { who: 'spirit', text: '木头不多了。走到树跟前按空格，可以砍树。' };
+    if (lack) return { who: 'spirit', text: `想在下次大潮请来大妖：${lack}。${this.lackTip()}` };
     return { who: 'spirit', text: '涨潮营业中。客人头上是它想吃的菜，按 C 开炉。' };
+  }
+
+  // What to do about whichever of the two targets is still short.
+  lackTip() {
+    const v = this.game.goalView();
+    if (!v || v.met) return '';
+    if (!v.atmosOk && !v.favorOk) return '多招待客人，再按 B 多摆些装饰。';
+    return v.atmosOk ? '把上门的客人都招待好就够了。' : '按 B 再做几样装饰摆上去。';
   }
 }

@@ -537,7 +537,9 @@ export function makeLighthouse() {
   const beamMat = new THREE.ShaderMaterial({
     uniforms: { uOpacity: { value: 0 } },
     vertexShader: 'varying vec2 vUv; void main(){ vUv=uv; gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.0);}',
-    fragmentShader: 'uniform float uOpacity; varying vec2 vUv; void main(){ float a=pow(vUv.y,2.2)*uOpacity; gl_FragColor=vec4(1.0,0.9,0.65,a);}',
+    // vUv.y can dip a hair below zero on the beam's far rim; pow() of a negative is a NaN, and one NaN pixel
+    // is enough for the bloom to black out the whole frame.
+    fragmentShader: 'uniform float uOpacity; varying vec2 vUv; void main(){ float a=pow(clamp(vUv.y,0.0,1.0),2.2)*uOpacity; gl_FragColor=vec4(1.0,0.9,0.65,a);}',
     transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide,
   });
   const beams = new THREE.Group();

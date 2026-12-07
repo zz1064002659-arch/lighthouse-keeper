@@ -4,6 +4,7 @@ import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer
 import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
 import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
+import { ShaderPass } from 'three/examples/jsm/postprocessing/ShaderPass.js';
 
 import { createTerrain, groundAt, TIDE_HIGH, TIDES, LIGHTHOUSE_POS, SHOP_POS, DECK, DOCK, deckSize } from './world/terrain.js';
 import { createWater } from './world/water.js';
@@ -20,6 +21,7 @@ import { Restaurant } from './systems/restaurant.js';
 import { NightSystem } from './systems/night.js';
 import { Merchant } from './systems/merchant.js';
 import { Robot } from './systems/robot.js';
+import { Chef } from './systems/chef.js';
 import { Tutorial } from './systems/tutorial.js';
 import { Construction } from './systems/construct.js';
 import { Intro } from './cutscene.js';
@@ -30,7 +32,7 @@ import { Voice } from './voice.js';
 import { FX } from './fx.js';
 import {
   PHASES, LIGHTHOUSE, RECIPES, NIGHT, BUILDINGS, ITEMS, QUALITY, HALL, EXPAND, TREE, TIDE, RAIDERS,
-  isBigTideDay, isMerchantDay, favorBonus,
+  isBigTideDay, isMerchantDay, favorBonus, nextGoal,
 } from './data.js';
 import {
   newState, save, load, clearSave, canAfford, takeItem, addItem, addDish, itemCount, dishCount, pay,
@@ -82,6 +84,21 @@ class Game {
     const composer = new EffectComposer(renderer);
     this.renderPass = new RenderPass(this.scene, this.camera);
     composer.addPass(this.renderPass);
+    // The bloom blurs across the whole frame, so a single bad pixel in the scene (a NaN out of some shader,
+    // or a highlight past what the half-float buffer can hold) would black the entire picture out for a
+    // frame. Nothing gets past this pass that is not a plain, finite colour.
+    composer.addPass(new ShaderPass({
+      uniforms: { tDiffuse: { value: null } },
+      vertexShader: 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
+      fragmentShader: `uniform sampler2D tDiffuse; varying vec2 vUv;
+        void main(){
+          vec4 c = texture2D(tDiffuse, vUv);
+          // min/max hand back the other operand when one of them is a NaN.
+          vec3 rgb = min(max(c.rgb, vec3(0.0)), vec3(40.0));
+          if (!(c.r == c.r) || !(c.g == c.g) || !(c.b == c.b)) rgb = vec3(0.0);
+          gl_FragColor = vec4(rgb, 1.0);
+        }`,
+    }));
     this.bloom = new UnrealBloomPass(new THREE.Vector2(window.innerWidth, window.innerHeight), 0.4, 0.55, 1.6);
     composer.addPass(this.bloom);
     composer.addPass(new OutputPass());
@@ -100,6 +117,7 @@ class Game {
     this.night = new NightSystem(this);
     this.merchant = new Merchant(this);
     this.robot = new Robot(this);
+    this.chef = new Chef(this);
     this.tutorial = new Tutorial(this);
     this.construct = new Construction(this);
     this.cutscene = new Intro(this);
@@ -194,6 +212,36 @@ class Game {
     this.dirty = true;
   }
 
+  // ---------------- what the next big yokai wants to see ----------------
+  // The targets shown beside the favour and atmosphere figures: the stove spirit's on the first morning,
+  // and after the first big guest whatever the next one asks for. Null when there is nothing to aim at.
+  goalView() {
+    const st = this.state;
+    const atmos = this.build.atmos();
+    const day1 = this.tutorial.atmosGoal();
+    if (day1) return { favor: null, atmos: day1, haveAtmos: atmos, atmosOk: atmos >= day1, favorOk: true, met: atmos >= day1, day1: true };
+    const goal = st.goal;
+    if (!goal) return null;
+    const favorOk = st.favor >= goal.favor;
+    const atmosOk = atmos >= goal.atmos;
+    return { favor: goal.favor, atmos: goal.atmos, haveAtmos: atmos, favorOk, atmosOk, met: favorOk && atmosOk };
+  }
+
+  goalMet() {
+    const v = this.goalView();
+    return !v || v.day1 || v.met;
+  }
+
+  // "好感还差 30、氛围还差 2.5", or '' when nothing is missing.
+  goalLack() {
+    const v = this.goalView();
+    if (!v || v.met) return '';
+    const parts = [];
+    if (!v.favorOk) parts.push(`好感还差 ${v.favor - this.state.favor}`);
+    if (!v.atmosOk) parts.push(`氛围还差 ${Math.round((v.atmos - v.haveAtmos) * 10) / 10}`);
+    return parts.join('、');
+  }
+
   // Runs fn after `delay` seconds of game time (held while a dialog or a modal is up).
   after(delay, fn) {
     this.seq.push({ t: delay, fn });
@@ -266,8 +314,16 @@ class Game {
     stove.m.root.rotation.set(0, 0, 0);
     stove.m.body.scale.set(1, 1, 1);
     if (!st.flags.stash) stove.sleepAt(this.world.stash.seat);
+    this.robot.reset();
     this.robot.m.root.visible = !!st.tools.robot;
     if (st.tools.robot) this.robot.enable();
+    this.chef.reset();
+    if (st.tools.chef) this.chef.enable();
+    // Saves from before the big-yokai targets existed: hand them the gentlest one, so the figures are there to aim at.
+    if (!st.goal && st.tut === 'done' && st.day >= 3) {
+      st.bigServed = Math.max(1, st.bigServed || 0);
+      st.goal = nextGoal(st.favor, 1);
+    }
     this.cine = null;
     this.cineK = 0;
     this.seq = [];
@@ -326,7 +382,13 @@ class Game {
       this.merchantAt = isMerchantDay(st.day) ? 10 : -1;
       if (!this.tutorial.onDayStart() && st.day > 1) {
         ui.banner(`第 ${st.day} 天 · 清晨`, 'day', '潮水还没涨满：沙滩上留着些东西，客人也陆续上岛了', 4.5);
-        if (big) {
+        if (big && this.restaurant.bigWait) {
+          // The spring tide is here but the island has not earned its big guest yet.
+          this.after(1.2, () => {
+            ui.banner('今天是大潮，可大妖还在外海观望', 'big', `${this.goalLack()}。今天补够了，它还会上岸`, 8);
+            this.audio.play('notify');
+          });
+        } else if (big) {
           this.after(1.2, () => {
             ui.banner('今天是大潮！', 'big', '大妖会最先上岛。招待好它，小客人们才会跟着来', 7);
             this.audio.play('big');
@@ -417,9 +479,15 @@ class Game {
     const big = isBigTideDay(next);
     const merchant = isMerchantDay(next);
     const bonus = favorBonus(st.log.favor);
+    const goal = this.goalView();
+    const lack = this.goalLack();
     let fc = '明天是普通的小潮。';
-    if (big) fc = '<b>明天是大潮！</b>大妖会最先上岛，记得备好食材。';
+    if (big) fc = lack ? `<b>明天是大潮</b>，可大妖还不一定肯上岸：${lack}。` : '<b>明天是大潮！</b>大妖会最先上岛，记得备好食材。';
     else if (merchant) fc = '<b>明天会有人类商船靠岸。</b>带着宝贝去码头找行商吧。';
+    const tick = (ok) => (ok ? icon('check', 'xs') : '');
+    const goalLine = goal && !goal.day1
+      ? `<p class="rule goal">${icon('tide_spring', 'xs')}引来下一位大妖：${icon('favor', 'xs')}好感 <b>${st.favor} / ${goal.favor}</b>${tick(goal.favorOk)}　${icon('atmos', 'xs')}氛围 <b>${Math.round(goal.haveAtmos * 10) / 10} / ${goal.atmos}</b>${tick(goal.atmosOk)}</p>`
+      : '';
     let nightLine = '灯塔整夜亮着，海面很安静。';
     if (result.mode === 'raid') nightLine = `你提着灯守了一夜，赶跑了 ${result.defeated}/${result.total} 只${RAIDERS}。`;
     if (result.mode === 'sleep') nightLine = '灯光暗了一整夜。早上醒来，有些东西不见了。';
@@ -433,6 +501,7 @@ class Game {
       </div>
       <p>${nightLine}</p>${lost}
       <p class="rule">${icon('favor', 'xs')}好感决定明天退潮后东西的<b>多少</b>　${icon('lighthouse', 'xs')}灯塔等级决定东西的<b>稀有</b></p>
+      ${goalLine}
       <div class="forecast ${big ? 'big' : ''}">${icon(big ? 'tide_spring' : merchant ? 'coin' : 'tide_neap')}<div>${fc}</div></div>
       <div class="btns"><button class="primary" data-act="nextday">迎接第 ${next} 天</button></div>`);
   }
@@ -443,6 +512,7 @@ class Game {
     this.ui.fade(true);
     setTimeout(() => {
       // Overnight the tide comes all the way back in and takes whatever was left on the sand.
+      this.robot.flush();
       this.tide.clear();
       this.restaurant.clearAll();
       this.waterAnim = null;
@@ -545,21 +615,39 @@ class Game {
     this.markDirty();
   }
 
-  cook(id) {
+  // Takes what a dish needs out of the bag (best ingredients first) and returns the quality it will come out at,
+  // or null when the bag cannot cover it.
+  takeIngredients(id) {
     const st = this.state;
     const r = RECIPES[id];
-    if (!r || r.lv > st.lhLevel) return;
-    if (!canAfford(st, r.need)) {
-      this.audio.play('error');
-      return this.ui.toast('食材不够');
-    }
-    if (this.stove.queue.length + (this.stove.current ? 1 : 0) >= 5) return this.ui.toast('炉子忙不过来了');
+    if (!r || r.lv > st.lhLevel || !canAfford(st, r.need)) return null;
     const qs = [];
     for (const k in r.need) qs.push(...takeItem(st, k, r.need[k], 'high'));
     const avg = qs.reduce((a, b) => a + b, 0) / qs.length;
-    const q = Math.floor(avg + 0.49);
-    this.stove.queue.push({ id, q, dur: r.time * (st.tools.pot ? 0.5 : 1), t: 0 });
+    return Math.floor(avg + 0.49);
+  }
+
+  // Puts a dish on the stove spirit's fire. `chef` marks an order placed by the cooking robot, which
+  // collects it itself when it is done. Returns whether the order went on.
+  cook(id, chef = false) {
+    const st = this.state;
+    const r = RECIPES[id];
+    if (!r || r.lv > st.lhLevel) return false;
+    if (!canAfford(st, r.need)) {
+      if (!chef) {
+        this.audio.play('error');
+        this.ui.toast('食材不够');
+      }
+      return false;
+    }
+    if (this.stove.queue.length + (this.stove.current ? 1 : 0) >= 5) {
+      if (!chef) this.ui.toast('炉子忙不过来了');
+      return false;
+    }
+    const q = this.takeIngredients(id);
+    this.stove.queue.push({ id, q, dur: r.time * (st.tools.pot ? 0.5 : 1), t: 0, chef });
     this.markDirty();
+    return true;
   }
 
   updateStove(dt) {
@@ -573,12 +661,14 @@ class Game {
       s.current.t += dt;
       if (s.current.t >= s.current.dur) {
         const c = s.current;
-        addDish(this.state, c.id, c.q);
+        // An order from the cooking robot goes straight onto its tray; anything else into the bag.
+        const handed = c.chef && this.chef.receive(c);
+        if (!handed) addDish(this.state, c.id, c.q);
         s.current = null;
         this.audio.play('cookDone');
         const qn = c.q > 0 ? QUALITY[c.q].name : '';
         const sp = s.m.root.position;
-        this.ui.floatText(sp.clone().setY(sp.y + 1.3), `${qn}${RECIPES[c.id].name} 做好了`, c.q ? '#ffd36a' : '#fff8e8', false, c.id);
+        this.ui.floatText(sp.clone().setY(sp.y + 1.3), `${qn}${RECIPES[c.id].name} ${handed ? '交给机器人了' : '做好了'}`, c.q ? '#ffd36a' : '#fff8e8', false, c.id);
         this.fx.puff(sp.clone().setY(sp.y + 0.9), '#ffffff', 6, 0.8, 0.4);
         this.markDirty();
       }
@@ -1120,7 +1210,10 @@ class Game {
 
     if (!blocked) this.updateSim(dt);
     // The sim stands still behind a dialog, but the camera may not: keep the guests' bubbles where the guests are.
-    else if (playing) for (const gu of this.restaurant.guests) gu.updateBubble();
+    else if (playing) {
+      for (const gu of this.restaurant.guests) gu.updateBubble();
+      if (st.tools.chef) this.chef.updateBubble();
+    }
     if (cut) this.cutscene.update(rawDt, this.t);
     else this.clockVal = damp(this.clockVal, this.targetClock(), 2.5, rawDt);
     const night = this.env.update(this.clockVal, this.world, this.camera.position, this.t);
@@ -1258,6 +1351,7 @@ class Game {
     this.restaurant.update(dt);
     this.merchant.update(dt);
     this.robot.update(dt);
+    this.chef.update(dt);
     this.build.update(dt, this.t);
     this.tutorial.update(dt);
     this.construct.update(dt, this.t);

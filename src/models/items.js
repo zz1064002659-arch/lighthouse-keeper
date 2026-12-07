@@ -826,6 +826,30 @@ export function makeBuilding(type) {
       part(S(r, 14, 10), M.blossom[i % 3], x, y, z, g, 1, 0.78, 1);
     });
     for (let i = 0; i < 5; i++) deco(S(0.03, 6, 5), M.blossom[2], Math.cos(i * 1.9) * 0.2, 0.33, Math.sin(i * 1.9) * 0.2, g, 1, 0.3, 1);
+  } else if (type === 'kamado') {
+    // Clay cooking range: fire door to the front (+z), an iron pot under a wooden lid, a stub of chimney behind.
+    const clay = once('kamadoClay', () => smooth('#e2d0b2', { roughness: 0.95 }));
+    const soot = once('kamadoSoot', () => smooth('#2c2420', { roughness: 0.9 }));
+    const iron = once('kamadoIron', () => smooth('#3a3a40', { roughness: 0.45, metalness: 0.5 }));
+    part(slabGeo(1.08, 0.84, 0.1, 0.06, 0.02), M.stone2, 0, 0, 0, g);
+    part(slabGeo(0.98, 0.74, 0.5, 0.16, 0.05), clay, 0, 0.1, 0, g);
+    part(slabGeo(1.02, 0.78, 0.07, 0.1, 0.02), M.dark, 0, 0.6, 0, g);
+    part(new THREE.BoxGeometry(0.34, 0.24, 0.06), soot, 0, 0.3, 0.35, g).userData.noOutline = true;
+    part(new THREE.BoxGeometry(0.24, 0.13, 0.05), M.fire, 0, 0.26, 0.37, g).userData.noOutline = true;
+    part(once('hagama', () => lathe([[0, 0], [0.19, 0], [0.26, 0.07], [0.27, 0.15], [0.31, 0.16], [0.31, 0.19], [0.25, 0.19], [0, 0.19]], 20)), iron, -0.14, 0.66, 0, g);
+    part(cyl(0.235, 0.235, 0.045, 20), M.woodTop, -0.14, 0.875, 0, g);
+    for (const dz of [-0.09, 0.09]) part(new THREE.BoxGeometry(0.4, 0.04, 0.05), M.dark, -0.14, 0.915, dz, g);
+    part(cyl(0.07, 0.085, 0.72, 10), M.stone, 0.32, 1.02, -0.18, g);
+    part(cyl(0.11, 0.11, 0.05, 10), M.dark, 0.32, 1.4, -0.18, g);
+    // A small kettle on the second ring, and split logs stacked against the side.
+    part(S(0.1, 12, 8), M.gold, 0.3, 0.74, 0.12, g, 1, 0.8, 1);
+    for (let i = 0; i < 3; i++) {
+      const log = part(cyl(0.05, 0.05, 0.42, 7), M.trunk, 0.62 + (i === 2 ? 0.0 : (i - 0.5) * 0.11), i === 2 ? 0.14 : 0.05, 0.02, g);
+      log.rotation.x = Math.PI / 2;
+    }
+    // Where the cook stands, and where the steam comes off the pot.
+    g.userData.cookOffset = new THREE.Vector3(-0.1, 0, 0.98);
+    g.userData.potTop = new THREE.Vector3(-0.14, 1.0, 0);
   }
   g.traverse((o) => {
     if (o.isMesh && !o.userData.noOutline) {
