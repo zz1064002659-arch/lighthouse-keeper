@@ -1,10 +1,13 @@
 import * as THREE from 'three';
 import { makePlayerModel, makeStoveModel } from '../models/characters.js';
-import { groundAt, onDock } from '../world/terrain.js';
+import { groundAt, onDock, TIDES } from '../world/terrain.js';
 import { damp, angleDamp, clamp } from '../util.js';
 
 // A hop of about 1.2 m: enough to clear a railing (0.84 m to the top of its posts) with room to spare.
 const JUMP = { speed: 7, gravity: 20, clear: 0.7 };
+// The sea never holds her: she wades, and past chest height she floats and paddles. The only wall is
+// where the lowest spring ebb would put the waterline, so a rising tide can never close around her.
+const SEA = { edge: TIDES.spring.low - 0.4, wade: 0.25, float: 0.95, slow: 0.55 };
 
 export class Player {
   constructor(game) {
@@ -34,8 +37,7 @@ export class Player {
   blocked(x, z) {
     const g = this.game;
     if (Math.hypot(x, z) > 60) return true;
-    const h = groundAt(x, z);
-    if (h < g.waterLevel - 0.4 && !onDock(x, z)) return true;
+    if (groundAt(x, z) < SEA.edge && !onDock(x, z)) return true;
     const hits = (o, px, pz) => (o.r ? Math.hypot(px - o.x, pz - o.z) < o.r : Math.abs(px - o.x) < o.hw && Math.abs(pz - o.z) < o.hd);
     // High enough in a hop, railings and other low furniture pass underneath.
     const over = this.jumpY > JUMP.clear;
@@ -48,9 +50,14 @@ export class Player {
     return false;
   }
 
-  // Off the ground. False when she already is.
+  // How much water stands over the ground at her feet (0 on dry land).
+  depth() {
+    return Math.max(0, this.game.waterLevel - groundAt(this.pos.x, this.pos.z));
+  }
+
+  // Off the ground. False when she already is, or when she is in too deep to push off.
   jump() {
-    if (this.air) return false;
+    if (this.air || this.depth() > 0.5) return false;
     this.air = true;
     this.vy = JUMP.speed;
     return true;
@@ -81,7 +88,10 @@ export class Player {
     const dir = fwd.multiplyScalar(mz).add(right.multiplyScalar(mx));
     const moving = dir.lengthSq() > 0.01;
     const run = k.ShiftLeft || k.ShiftRight;
-    const target = moving ? (run ? 7.2 : 4.6) : 0;
+    const depth = this.depth();
+    // 0 on dry sand, 1 once the water is up to her chest and she is afloat.
+    const wet = clamp((depth - SEA.wade) / (SEA.float - SEA.wade), 0, 1);
+    const target = moving ? (run ? 7.2 : 4.6) * (1 - wet * (1 - SEA.slow)) : 0;
     this.speed = damp(this.speed, target, 12, dt);
     if (moving) {
       dir.normalize();
@@ -101,8 +111,19 @@ export class Player {
         this.pos.z = nz;
       }
     }
+    const g = this.game;
     const gy = groundAt(this.pos.x, this.pos.z);
-    this.pos.y = damp(this.pos.y, gy, 20, dt);
+    // Out of her depth she floats, shoulders out of the water, bobbing with it.
+    const afloat = g.waterLevel - gy > SEA.float;
+    const bob = afloat ? Math.sin(g.t * 2.4) * 0.04 : 0;
+    this.pos.y = damp(this.pos.y, Math.max(gy, g.waterLevel - SEA.float + bob), afloat ? 8 : 20, dt);
+    // Rings on the water where she pushes through it.
+    this.wakeT = Math.max(0, (this.wakeT || 0) - dt);
+    if (depth > 0.12 && this.speed > 0.6 && !this.air && this.wakeT <= 0) {
+      this.wakeT = 0.42;
+      g.fx.ring(new THREE.Vector3(this.pos.x, g.waterLevel + 0.06, this.pos.z), 0.9 + wet * 0.5, '#dff4ff');
+      g.fx.puff(new THREE.Vector3(this.pos.x, g.waterLevel + 0.1, this.pos.z), '#ffffff', 2, 0.9, 0.3);
+    }
     if (this.air) {
       this.vy -= JUMP.gravity * dt;
       this.jumpY += this.vy * dt;
@@ -242,7 +263,8 @@ export class Stove {
       this.hop = damp(this.hop, Math.round(this.hop / Math.PI) * Math.PI, 8, dt);
     }
     if (dist > 8) this.pos.copy(target);
-    const gy = groundAt(this.pos.x, this.pos.z);
+    // A fire spirit does not wade: over the sea it skims the top of the water.
+    const gy = Math.max(groundAt(this.pos.x, this.pos.z), this.game.waterLevel + 0.12);
     const m = this.m;
     m.root.position.set(this.pos.x, gy + Math.abs(Math.sin(this.hop)) * 0.15, this.pos.z);
     m.root.rotation.y = angleDamp(m.root.rotation.y, player.facing, 6, dt);
