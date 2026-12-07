@@ -809,30 +809,6 @@ export function makeScenery(scene, wingRect = null) {
   wreck.rotation.set(0, 0.75, 0.2);
   scene.add(wreck);
 
-  // Far sea stacks.
-  const stackMat = soft('#7d776d');
-  const capGreen = soft('#6f9d55');
-  const stacks = [[-70, -48, 9], [78, -60, 12], [-58, 78, 7], [96, 34, 8], [-104, 5, 10], [28, -104, 7]];
-  stacks.forEach(([x, z, h], i) => {
-    const g = new THREE.Group();
-    const geo = new THREE.CylinderGeometry(h * 0.28, h * 0.44, h * 1.7, 14, 6);
-    const p = geo.attributes.position;
-    for (let k = 0; k < p.count; k++) {
-      const a = Math.atan2(p.getZ(k), p.getX(k));
-      const w = 1 + Math.sin(a * 3 + p.getY(k) * 0.5 + i) * 0.1 + Math.sin(a * 5 - p.getY(k) * 0.9) * 0.06;
-      p.setX(k, p.getX(k) * w);
-      p.setZ(k, p.getZ(k) * w);
-    }
-    geo.computeVertexNormals();
-    mesh(geo, stackMat, 0, h * 0.5, 0, g);
-    put(ROCK_GEOS[i % 5], capGreen, 0, h * 1.36, 0, g, h * 0.32, h * 0.1, h * 0.32);
-    const tree = i % 2 ? fir(h * 0.18) : matsu(h * 0.2);
-    tree.position.y = h * 1.4;
-    g.add(tree);
-    g.position.set(x, -2, z);
-    scene.add(g);
-  });
-
   // Petals let go of the cherries and ride the wind down.
   const sakura = trees.filter((t) => t.type === 's');
   const PETALS = 46;

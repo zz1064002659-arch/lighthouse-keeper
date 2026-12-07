@@ -339,6 +339,13 @@ class Game {
       st.bigServed = Math.max(1, st.bigServed || 0);
       st.goal = nextGoal(st.favor, 1);
     }
+    // Saves from when the next big yokai asked for more: set its target again from where the count started.
+    if (st.goal && !st.goal.v) {
+      const was = st.goal;
+      const served = Math.max(1, st.bigServed || 1);
+      st.goal = nextGoal(Math.max(0, was.favor - [100, 180, 280][Math.min(2, served - 1)]), served);
+      if (was.due) st.goal.due = true;
+    }
     this.cine = null;
     this.cineK = 0;
     this.seq = [];

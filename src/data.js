@@ -31,14 +31,18 @@ export const DAY1_ATMOS = 5;
 
 // The spring tide is not on a calendar: it comes the morning after the island has earned it, and brings
 // a big yokai with it. Until then every day is a neap tide. The first one (the whale, day 2) comes for old
-// times' sake; every big guest after that sets the bar for the next. The favour asked is a good handful of
-// well-served dishes of the tier the lighthouse has reached by then (100 at Lv1, where a dish earns roughly
-// 10-17; 180 at Lv2; 280 at Lv3); the atmosphere is the other half of the ask, so the deck has to be dressed.
-export const GOAL = { favorStep: [100, 180, 280], atmos: [12, 15, 18, 20] };
+// times' sake; every big guest after that sets the bar for the next. The figures are totals, the same ones
+// shown at the top of the screen. The second big guest asks for 160 favour and 10 atmosphere: the whale
+// usually leaves the island at about 100, so that is another handful of dishes and four or five more things
+// set out on the deck. After that the favour asked is a batch of dishes of the tier the lighthouse has
+// reached (120 more at Lv2, 180 more at Lv3) on top of what the island had when the last big guest left.
+// (floor: never less than this; step: never less than this much more than the island has now.)
+export const GOAL = { floor: [160], favorStep: [40, 120, 180], atmos: [10, 13, 16, 18], v: 2 };
 export function nextGoal(favor, served) {
   const i = Math.max(0, served - 1);
   const step = GOAL.favorStep[Math.min(i, GOAL.favorStep.length - 1)];
-  return { favor: Math.ceil((favor + step) / 10) * 10, atmos: GOAL.atmos[Math.min(i, GOAL.atmos.length - 1)] };
+  const target = Math.max(GOAL.floor[i] || 0, Math.ceil((favor + step) / 10) * 10);
+  return { favor: target, atmos: GOAL.atmos[Math.min(i, GOAL.atmos.length - 1)], v: GOAL.v };
 }
 
 export const HALL = {
