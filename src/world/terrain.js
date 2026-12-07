@@ -134,8 +134,8 @@ export function createTerrain() {
   const c = new THREE.Color();
   const rnd = mulberry32(11);
   // The turf is the colour of the grass blades' feet, so bare ground and meadow read as one lawn.
-  const grass = new THREE.Color('#7fc24a');
-  const grass2 = new THREE.Color('#62ad3c');
+  const grass = new THREE.Color('#66b444');
+  const grass2 = new THREE.Color('#4f9f3c');
   const dirt = new THREE.Color('#c49a66');
   const path = new THREE.Color('#dcbb86');
   const sand = new THREE.Color('#fbeab6');

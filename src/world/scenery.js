@@ -59,14 +59,203 @@ const leaf = (color) => soft(color, { vertexColors: true });
 
 const BARK = soft('#8a5c3c');
 const BARK_RED = soft('#9a5a40');
-const FIR_MATS = [leaf('#3f8a58'), leaf('#4e9a5c'), leaf('#62aa62')];
-const MATSU_MATS = [leaf('#3f8f5a'), leaf('#56a260')];
-const LEAF_MATS = [leaf('#6cb84a'), leaf('#8acb54'), leaf('#a6d85e')];
-const SAKURA_MATS = [leaf('#ff9fc0'), leaf('#ffb9d2'), leaf('#ffd3e2')];
+const FIR_MATS = [leaf('#3a8458'), leaf('#46925a'), leaf('#559f5e')];
+const MATSU_MATS = [leaf('#3a8a58'), leaf('#4c985c')];
+const LEAF_MATS = [leaf('#5aa648'), leaf('#6cb44c'), leaf('#7cbe50')];
+const SAKURA_MATS = [leaf('#f58fb6'), leaf('#fba6c6'), leaf('#ffbcd4')];
 const LEAF_GEOS = [0, 1, 2].map((i) => paintBands(blobGeo(i * 2.3 + 1, 0.12)));
 const ROCK_GEOS = [0, 1, 2, 3, 4].map((i) => blobGeo(i * 1.9 + 0.5, 0.2));
 const STUMP = soft('#9a6a44');
 const STUMP_TOP = soft('#e6c898');
+
+// ------------------------------------------------------------------ painted foliage
+// Every crown is a solid core wearing a coat of leaf cards: little paintings of a spray of leaves that
+// always face the viewer but are lit as if they lay on the crown. That gives the soft, clumped edge of
+// a background painting instead of a smooth ball.
+const foliageUniforms = { uTime: { value: 0 } };
+const frnd = mulberry32(77);
+
+function cardTexture(kind) {
+  const c = document.createElement('canvas');
+  c.width = c.height = 128;
+  const g = c.getContext('2d');
+  const rnd = mulberry32(kind === 'leaf' ? 5 : kind === 'needle' ? 9 : 13);
+  g.translate(64, 64);
+  const disc = (x, y, r, fill) => {
+    g.fillStyle = fill;
+    g.beginPath();
+    g.arc(x, y, r, 0, Math.PI * 2);
+    g.fill();
+  };
+  if (kind === 'leaf') {
+    // A spray: a ring of leaves round the outside, shorter ones filling the middle.
+    disc(0, 0, 30, '#dde6d6');
+    for (let k = 0; k < 20; k++) {
+      const outer = k < 12;
+      g.save();
+      g.rotate((k / (outer ? 12 : 8)) * Math.PI * 2 + (rnd() - 0.5) * 0.4);
+      g.translate(0, outer ? -24 : -8);
+      const len = outer ? 30 + rnd() * 9 : 26 + rnd() * 8;
+      const wid = 19 + rnd() * 7;
+      const grd = g.createLinearGradient(0, 0, 0, -len);
+      grd.addColorStop(0, outer ? '#dae3d2' : '#e6ecdf');
+      grd.addColorStop(1, '#ffffff');
+      g.fillStyle = grd;
+      g.beginPath();
+      g.moveTo(0, 4);
+      g.quadraticCurveTo(wid, -len * 0.45, 0, -len);
+      g.quadraticCurveTo(-wid, -len * 0.45, 0, 4);
+      g.fill();
+      g.restore();
+    }
+  } else if (kind === 'needle') {
+    disc(0, 0, 20, '#dfe7d8');
+    for (let k = 0; k < 30; k++) {
+      g.save();
+      g.rotate((k / 30) * Math.PI * 2 + (rnd() - 0.5) * 0.2);
+      const len = 38 + rnd() * 24;
+      const grd = g.createLinearGradient(0, -10, 0, -len);
+      grd.addColorStop(0, '#dde5d6');
+      grd.addColorStop(1, '#ffffff');
+      g.fillStyle = grd;
+      g.beginPath();
+      g.moveTo(-5.5, 0);
+      g.lineTo(0, -len);
+      g.lineTo(5.5, 0);
+      g.fill();
+      g.restore();
+    }
+  } else {
+    disc(0, 0, 24, '#f1dfe7');
+    for (let k = 0; k < 9; k++) {
+      const a = (k / 9) * Math.PI * 2 + rnd();
+      const d = k === 0 ? 0 : 27 + rnd() * 14;
+      const x = Math.cos(a) * d;
+      const y = Math.sin(a) * d;
+      const turn = rnd() * 6;
+      for (let p = 0; p < 5; p++) {
+        const b = turn + (p / 5) * Math.PI * 2;
+        disc(x + Math.cos(b) * 8.5, y + Math.sin(b) * 8.5, 8.5, '#ffffff');
+      }
+      disc(x, y, 4, '#f3c9d8');
+    }
+  }
+  const t = new THREE.CanvasTexture(c);
+  t.colorSpace = THREE.SRGBColorSpace;
+  t.anisotropy = 4;
+  return t;
+}
+
+const cardMats = {};
+function cardMaterial(kind) {
+  if (cardMats[kind]) return cardMats[kind];
+  const mat = new THREE.MeshStandardMaterial({ map: cardTexture(kind), alphaTest: 0.5, vertexColors: true, roughness: 0.95 });
+  mat.onBeforeCompile = (shader) => {
+    shader.uniforms.uTime = foliageUniforms.uTime;
+    shader.vertexShader = shader.vertexShader
+      .replace('#include <common>', '#include <common>\nattribute vec2 aCard;\nuniform float uTime;')
+      .replace('#include <project_vertex>', `
+        vec4 mvPosition = modelViewMatrix * vec4(transformed, 1.0);
+        // Sprays fold away as the camera pushes in among them, so a branch never papers over the lens.
+        float cardScale = length(modelMatrix[0].xyz) * smoothstep(0.5, 2.4, -mvPosition.z);
+        // Each spray of leaves stirs a little on its own.
+        vec2 stir = vec2(sin(uTime * 1.7 + position.x * 2.3 + position.y * 1.9), cos(uTime * 1.3 + position.z * 2.1 + position.y * 1.3)) * 0.03;
+        mvPosition.xy += (aCard + stir) * cardScale;
+        gl_Position = projectionMatrix * mvPosition;`);
+  };
+  mat.customProgramCacheKey = () => 'leafCard';
+  cardMats[kind] = mat;
+  return mat;
+}
+
+const pal = (lo, mid, hi) => ({ lo: new THREE.Color(lo), mid: new THREE.Color(mid), hi: new THREE.Color(hi) });
+const PAL = {
+  leaf: [pal('#2f8f5a', '#6cc04a', '#c8ee70'), pal('#2a8858', '#5cb450', '#b4e668'), pal('#3a9650', '#84c846', '#dcf07a')],
+  sakura: [pal('#ee7fae', '#ffb0cc', '#ffe6f0')],
+  fir: [pal('#226a5c', '#3b9264', '#84c878')],
+  matsu: [pal('#22705a', '#3f9a60', '#92d07a')],
+  azalea: [pal('#f0639c', '#ff94be', '#ffd6e6')],
+};
+const cardCol = new THREE.Color();
+// t: 0 in the cool shade under the crown, 1 where the sun catches the top.
+function cardTone(p, t, cards) {
+  if (t < 0.5) cardCol.copy(p.lo).lerp(p.mid, t * 2);
+  else cardCol.copy(p.mid).lerp(p.hi, (t - 0.5) * 2);
+  if (frnd() < 0.1) cardCol.lerp(p.hi, 0.45);
+  cards.r = cardCol.r;
+  cards.g = cardCol.g;
+  cards.b = cardCol.b;
+}
+
+// Cards scattered over a lump of foliage centred on (cx, cy, cz). (ox, oy, oz) is the heart of the whole
+// crown: normals lean away from it so the tree shades as one mass rather than as separate balls.
+function blobCards(cards, p, cx, cy, cz, rx, ry, rz, ox, oy, oz, { density = 1, minY = -0.55, flat = 0.3, size = 1 } = {}) {
+  const r = (rx + ry + rz) / 3;
+  const n = Math.round((84 * r * r + 16) * density);
+  const turn = frnd() * 6;
+  for (let i = 0; i < n; i++) {
+    const dy = 1 - ((i + 0.5) / n) * (1 - minY);
+    const ring = Math.sqrt(Math.max(0, 1 - dy * dy));
+    const phi = i * 2.39996 + turn;
+    const dx = Math.cos(phi) * ring;
+    const dz = Math.sin(phi) * ring;
+    const k = 0.8 + 0.28 * frnd();
+    const x = cx + dx * rx * k;
+    const y = cy + dy * ry * k;
+    const z = cz + dz * rz * k;
+    let nx = x - ox;
+    let ny = y - oy;
+    let nz = z - oz;
+    const nl = Math.hypot(nx, ny, nz) || 1;
+    nx = dx * 0.6 + (nx / nl) * 0.4;
+    ny = dy * 0.6 + (ny / nl) * 0.4 + flat;
+    nz = dz * 0.6 + (nz / nl) * 0.4;
+    const l = Math.hypot(nx, ny, nz) || 1;
+    const card = { x, y, z, nx: nx / l, ny: ny / l, nz: nz / l, size: Math.min(0.44, Math.max(0.24, r * 0.38)) * (0.8 + 0.45 * frnd()) * size, rot: frnd() * 6.283 };
+    cardTone(p, sm01(-0.55, 0.8, (ny / l) * 0.7 + dy * 0.3 + (frnd() - 0.5) * 0.5), card);
+    cards.push(card);
+  }
+}
+function sm01(a, b, v) {
+  const t = Math.min(1, Math.max(0, (v - a) / (b - a)));
+  return t * t * (3 - 2 * t);
+}
+
+const CORNERS = [[-1, -1], [1, -1], [1, 1], [-1, 1]];
+function cardMesh(cards, kind) {
+  const n = cards.length;
+  const pos = new Float32Array(n * 12);
+  const nor = new Float32Array(n * 12);
+  const col = new Float32Array(n * 12);
+  const uv = new Float32Array(n * 8);
+  const off = new Float32Array(n * 8);
+  const idx = [];
+  cards.forEach((c, i) => {
+    const cs = Math.cos(c.rot) * c.size;
+    const sn = Math.sin(c.rot) * c.size;
+    for (let k = 0; k < 4; k++) {
+      const [u, v] = CORNERS[k];
+      pos.set([c.x, c.y, c.z], i * 12 + k * 3);
+      nor.set([c.nx, c.ny, c.nz], i * 12 + k * 3);
+      col.set([c.r, c.g, c.b], i * 12 + k * 3);
+      uv.set([(u + 1) / 2, (v + 1) / 2], i * 8 + k * 2);
+      off.set([u * cs - v * sn, u * sn + v * cs], i * 8 + k * 2);
+    }
+    idx.push(i * 4, i * 4 + 1, i * 4 + 2, i * 4, i * 4 + 2, i * 4 + 3);
+  });
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+  geo.setAttribute('normal', new THREE.BufferAttribute(nor, 3));
+  geo.setAttribute('color', new THREE.BufferAttribute(col, 3));
+  geo.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
+  geo.setAttribute('aCard', new THREE.BufferAttribute(off, 2));
+  geo.setIndex(idx);
+  geo.computeBoundingSphere();
+  geo.boundingSphere.radius += 1;
+  const m = new THREE.Mesh(geo, cardMaterial(kind));
+  m.userData.noOutline = true;
+  return m;
+}
 
 // Tall dark conifer: the backdrop behind the hall.
 function fir(scale = 1) {
@@ -88,6 +277,26 @@ function fir(scale = 1) {
     paintBands(geo, 0.2, 0.52);
     mesh(geo, FIR_MATS[i % 3], 0, y, 0, g).rotation.y = i * 0.7;
   });
+  // Boughs: sprays of needles thick along the skirt of every tier, thinning toward its peak.
+  const cards = [];
+  const p = PAL.fir[0];
+  [[1.6, 1.6, 1.5], [1.32, 1.45, 2.4], [1.02, 1.3, 3.25], [0.72, 1.1, 4.0], [0.42, 0.9, 4.65]].forEach(([r, h, y], i) => {
+    const n = Math.round(30 * r + 12);
+    for (let k = 0; k < n; k++) {
+      const a = (k / n) * Math.PI * 2 + frnd() * 0.5 + i;
+      const v = frnd() ** 1.6 * 0.82;
+      const rr = r * (1 - v) * 1.03 + 0.04;
+      const ca = Math.cos(a);
+      const sa = Math.sin(a);
+      const card = {
+        x: ca * rr, y: y - h / 2 + v * h - 0.12 * (1 - v), z: sa * rr,
+        nx: ca * 0.74, ny: 0.56, nz: sa * 0.74, size: (0.3 + 0.2 * frnd()) * (0.75 + 0.25 * r), rot: frnd() * 6.283,
+      };
+      cardTone(p, Math.min(1, Math.max(0, 0.16 + 0.1 * i + v * 0.5 + (frnd() - 0.5) * 0.5)), card);
+      cards.push(card);
+    }
+  });
+  g.add(cardMesh(cards, 'needle'));
   g.scale.setScalar(scale);
   return g;
 }
@@ -117,28 +326,41 @@ function matsu(scale = 1) {
   limb([[0, -0.1, 0], [0.22, 1.1, 0.05], [-0.12, 2.3, 0], [0.3, 3.3, -0.1], [0.2, 4.0, 0]], 0.26, BARK_RED, g);
   const pads = [[1.35, 2.55, 0.3, 1.05], [-1.25, 3.05, -0.2, 1.0], [0.95, 3.75, -0.65, 0.85], [0.2, 4.35, 0.05, 1.15], [-0.75, 1.95, 0.75, 0.72], [-0.45, 3.9, 0.75, 0.75]];
   const from = [[0.05, 1.9, 0.03], [-0.05, 2.5, 0], [0.25, 3.2, -0.08], null, [0.1, 1.5, 0.05], [0.2, 3.5, -0.05]];
+  const cards = [];
+  const p = PAL.matsu[0];
   pads.forEach(([x, y, z, r], i) => {
     if (from[i]) limb([from[i], [(from[i][0] + x) / 2, (from[i][1] + y) / 2 + 0.12, (from[i][2] + z) / 2], [x * 0.9, y - 0.12, z * 0.9]], 0.09, BARK_RED, g);
-    const m = put(LEAF_GEOS[i % 3], MATSU_MATS[i % 2], x, y, z, g, r, r * 0.36, r * 0.86);
+    const m = put(LEAF_GEOS[i % 3], MATSU_MATS[i % 2], x, y, z, g, r * 0.9, r * 0.32, r * 0.78);
     m.rotation.y = i * 1.3;
-    put(LEAF_GEOS[(i + 1) % 3], MATSU_MATS[(i + 1) % 2], x + r * 0.35, y + r * 0.16, z - r * 0.2, g, r * 0.6, r * 0.26, r * 0.55).rotation.y = i * 2.1;
+    put(LEAF_GEOS[(i + 1) % 3], MATSU_MATS[(i + 1) % 2], x + r * 0.35, y + r * 0.16, z - r * 0.2, g, r * 0.54, r * 0.23, r * 0.5).rotation.y = i * 2.1;
+    // Each pad is a low cloud of needles, flat on top the way a gardener's shears leave it.
+    blobCards(cards, p, x, y, z, r * 1.02, r * 0.4, r * 0.9, x, y - r, z, { density: 1.5, minY: -0.3, flat: 0.75, size: 0.82 });
+    blobCards(cards, p, x + r * 0.35, y + r * 0.18, z - r * 0.2, r * 0.62, r * 0.3, r * 0.58, x, y - r, z, { density: 1.4, minY: -0.1, flat: 0.75, size: 0.8 });
   });
+  g.add(cardMesh(cards, 'needle'));
   g.scale.setScalar(scale);
   return g;
 }
 
-function roundTree(scale = 1, mats = LEAF_MATS) {
+let roundCount = 0;
+// kind: 'leaf' for the broadleaves, 'sakura' for the cherries.
+function roundTree(scale = 1, mats = LEAF_MATS, kind = 'leaf') {
   const g = new THREE.Group();
   limb([[0, -0.1, 0], [0.06, 0.8, 0.02], [-0.04, 1.6, 0], [0.05, 2.3, 0]], 0.22, BARK, g);
   limb([[0, 1.25, 0], [0.4, 1.7, 0.1], [0.75, 2.0, 0.2]], 0.09, BARK, g);
   limb([[0, 1.45, 0], [-0.35, 1.85, -0.2], [-0.6, 2.05, -0.3]], 0.08, BARK, g);
+  const cards = [];
+  const set = PAL[kind];
+  const p = set[roundCount++ % set.length];
   [
     [0, 2.35, 0, 1.2], [0.85, 2.3, 0.3, 0.86], [-0.78, 2.25, -0.25, 0.84], [0.1, 2.2, -0.85, 0.8], [-0.15, 2.15, 0.85, 0.8],
     [0.5, 3.05, -0.2, 0.82], [-0.45, 3.1, 0.2, 0.78], [0.05, 3.55, 0, 0.66], [0.75, 1.85, -0.55, 0.52], [-0.7, 1.8, 0.55, 0.5], [0.6, 1.8, 0.7, 0.46],
   ].forEach(([x, y, z, r], i) => {
-    const m = put(LEAF_GEOS[i % 3], mats[i % 3], x, y, z, g, r, r * 0.84, r);
+    const m = put(LEAF_GEOS[i % 3], mats[i % 3], x, y, z, g, r * 0.86, r * 0.72, r * 0.86);
     m.rotation.y = i * 1.3;
+    blobCards(cards, p, x, y, z, r, r * 0.84, r, 0, 2.3, 0);
   });
+  g.add(cardMesh(cards, kind === 'sakura' ? 'blossom' : 'leaf'));
   g.scale.setScalar(scale);
   return g;
 }
@@ -318,9 +540,9 @@ const BLOOM = {
   gold: ['#ffd23c', '#ffe26e', '#fff0a4', '#ffd23c'],
 };
 const DRIFTS = [
-  [-10.6, 3.4, 3.5, 'blue'], [-4.6, 9.6, 3.4, 'pink'], [2.6, 12.4, 3.0, 'blue'], [6.8, -9.6, 2.6, 'gold'],
-  [-11.4, -7.4, 3.0, 'pink'], [-6.4, -10.4, 2.7, 'white'], [-13.4, 7.6, 2.4, 'gold'], [-1.2, -9.6, 2.4, 'blue'],
-  [12.4, 0.2, 2.2, 'pink'], [9.2, 11.0, 2.6, 'white'],
+  [-10.6, 3.4, 4.2, 'blue'], [-4.6, 9.6, 4.0, 'pink'], [2.6, 12.4, 3.6, 'blue'], [6.8, -9.6, 3.1, 'gold'],
+  [-11.4, -7.4, 3.6, 'pink'], [-6.4, -10.4, 3.2, 'white'], [-13.4, 7.6, 2.9, 'gold'], [-1.2, -9.6, 2.9, 'blue'],
+  [12.4, 0.2, 2.7, 'pink'], [9.2, 11.0, 3.1, 'white'], [-8.6, 9.4, 2.4, 'white'], [-14.2, -2.4, 2.5, 'blue'], [11.6, -5.4, 2.4, 'white'],
 ];
 
 // wingRect: the ground the hall's east wing will stand on once it is built.
@@ -350,7 +572,7 @@ export function makeScenery(scene, wingRect = null) {
     const y = heightAt(x, z) - 0.05;
     const holder = new THREE.Group();
     holder.position.set(x, y, z);
-    const model = type === 'f' ? fir(s) : type === 'm' ? matsu(s) : roundTree(s, type === 's' ? SAKURA_MATS : LEAF_MATS);
+    const model = type === 'f' ? fir(s) : type === 'm' ? matsu(s) : type === 's' ? roundTree(s, SAKURA_MATS, 'sakura') : roundTree(s, LEAF_MATS, 'leaf');
     model.rotation.y = rnd() * 6;
     holder.add(model);
     const st = stump(s);
@@ -365,7 +587,6 @@ export function makeScenery(scene, wingRect = null) {
   });
 
   const bushes = [];
-  const AZALEA = [leaf('#ff7fae'), leaf('#ff9cc4'), leaf('#ffc0d8')];
   for (let i = 0; i < 34; i++) {
     const a = rnd() * Math.PI * 2;
     const r = 4 + rnd() * 11.5;
@@ -374,11 +595,20 @@ export function makeScenery(scene, wingRect = null) {
     if (!clear(x, z, 0.4) || pathDist(x, z) < 1.6 || radial(x, z) > PLATEAU_R - 1) continue;
     if (trees.some((t) => Math.hypot(t.x - x, t.z - z) < 1.3)) continue;
     const s = 0.38 + rnd() * 0.34;
-    const mats = i % 4 === 0 ? AZALEA : LEAF_MATS;
+    const azalea = i % 4 === 0;
+    const mats = LEAF_MATS;
     const bush = new THREE.Group();
-    put(LEAF_GEOS[i % 3], mats[i % 3], 0, s * 0.6, 0, bush, s, s * 0.75, s);
-    put(LEAF_GEOS[(i + 1) % 3], mats[(i + 1) % 3], s * 0.7, s * 0.45, s * 0.2, bush, s * 0.7, s * 0.55, s * 0.7);
-    put(LEAF_GEOS[(i + 2) % 3], mats[(i + 2) % 3], -s * 0.55, s * 0.4, -s * 0.3, bush, s * 0.6, s * 0.5, s * 0.6);
+    const lumps = [[0, s * 0.6, 0, s, s * 0.75, s], [s * 0.7, s * 0.45, s * 0.2, s * 0.7, s * 0.55, s * 0.7], [-s * 0.55, s * 0.4, -s * 0.3, s * 0.6, s * 0.5, s * 0.6]];
+    const cards = [];
+    const flowers = [];
+    lumps.forEach(([lx, ly, lz, rx, ry, rz], k) => {
+      put(LEAF_GEOS[(i + k) % 3], mats[(i + k) % 3], lx, ly, lz, bush, rx * 0.85, ry * 0.82, rz * 0.85);
+      blobCards(cards, PAL.leaf[i % 3], lx, ly, lz, rx, ry, rz, 0, 0, 0, { density: 1.5, minY: -0.2, size: 0.8 });
+      // Azaleas carry their blossom on top of the leaves.
+      if (azalea) blobCards(flowers, PAL.azalea[0], lx, ly + ry * 0.12, lz, rx * 1.06, ry * 1.06, rz * 1.06, 0, 0, 0, { density: 0.9, minY: 0.05, size: 0.62 });
+    });
+    bush.add(cardMesh(cards, 'leaf'));
+    if (azalea) bush.add(cardMesh(flowers, 'blossom'));
     bush.position.set(x, heightAt(x, z), z);
     bush.rotation.y = rnd() * 6;
     scene.add(bush);
@@ -386,9 +616,9 @@ export function makeScenery(scene, wingRect = null) {
   }
 
   // Grass, flowers, dune grass and seagrass share one wind.
-  const GRASS_N = 13500;
+  const GRASS_N = 15500;
   const DUNE_N = 560;
-  const FLOWER_N = 2700;
+  const FLOWER_N = 4300;
   const SEA_N = 260;
   const windUniforms = { uTime: { value: 0 } };
   const tufts = new THREE.InstancedMesh(grassClumpGeometry(), windMaterial(windUniforms), GRASS_N + DUNE_N + SEA_N);
@@ -396,7 +626,17 @@ export function makeScenery(scene, wingRect = null) {
   const dummy = new THREE.Object3D();
   let ti = 0;
   let fi = 0;
-  const grassTints = ['#ffffff', '#ecf7c4', '#fff6bc', '#d6f0bc', '#f4fcd4'];
+  // The meadow is painted in broad washes: sunlit yellow-green here, deep cool green there, so it
+  // reads as a field with light moving over it instead of one flat colour.
+  const washSun = new THREE.Color('#fff8a8');
+  const washLush = new THREE.Color('#ffffff');
+  const washDeep = new THREE.Color('#9fd8b4');
+  const wash = (x, z, out) => {
+    const n = Math.sin(x * 0.31 + 1.7) * Math.cos(z * 0.27 - 0.4) + 0.55 * Math.sin(x * 0.12 - z * 0.19 + 2.1) + 0.3 * Math.sin(x * 0.83 + z * 0.71);
+    if (n > 0) out.copy(washLush).lerp(washSun, Math.min(1, n * 0.85));
+    else out.copy(washLush).lerp(washDeep, Math.min(1, -n * 0.8));
+    return out.multiplyScalar(0.9 + rnd() * 0.2);
+  };
   const col = new THREE.Color();
   // Meadow that later gets built over is remembered so it can be lifted and put back.
   const covered = { 2: [], 3: [] };
@@ -427,7 +667,7 @@ export function makeScenery(scene, wingRect = null) {
     dummy.scale.set(s, s * (0.8 + rnd() * 0.5) * (bloom ? 0.62 : 1), s);
     dummy.updateMatrix();
     tufts.setMatrixAt(ti, dummy.matrix);
-    tufts.setColorAt(ti, col.set(grassTints[Math.floor(rnd() * grassTints.length)]));
+    tufts.setColorAt(ti, wash(x, z, col));
     remember(tufts, ti, x, z);
     ti++;
   }
@@ -463,7 +703,7 @@ export function makeScenery(scene, wingRect = null) {
     if (!meadow(x, z)) continue;
     dummy.position.set(x, heightAt(x, z) - 0.02, z);
     dummy.rotation.set((rnd() - 0.5) * 0.16, rnd() * 6, (rnd() - 0.5) * 0.16);
-    const s = 0.95 + rnd() * 0.6;
+    const s = 1.05 + rnd() * 0.7;
     dummy.scale.set(s, s * (0.85 + rnd() * 0.4), s);
     dummy.updateMatrix();
     flowers.setMatrixAt(fi, dummy.matrix);
@@ -594,6 +834,51 @@ export function makeScenery(scene, wingRect = null) {
     scene.add(g);
   });
 
+  // Petals let go of the cherries and ride the wind down.
+  const sakura = trees.filter((t) => t.type === 's');
+  const PETALS = 46;
+  const petalPos = new Float32Array(sakura.length * PETALS * 3);
+  const petalSeed = [];
+  for (let i = 0; i < sakura.length * PETALS; i++) petalSeed.push([rnd(), rnd(), rnd(), rnd()]);
+  const petalGeo = new THREE.BufferGeometry();
+  petalGeo.setAttribute('position', new THREE.BufferAttribute(petalPos, 3));
+  petalGeo.boundingSphere = new THREE.Sphere(new THREE.Vector3(0, 2, 0), 40);
+  const petalTex = (() => {
+    const c = document.createElement('canvas');
+    c.width = c.height = 32;
+    const g = c.getContext('2d');
+    g.translate(16, 16);
+    g.rotate(0.6);
+    g.fillStyle = '#ffffff';
+    g.beginPath();
+    g.moveTo(0, 12);
+    g.bezierCurveTo(11, 6, 9, -10, 0, -12);
+    g.bezierCurveTo(-9, -10, -11, 6, 0, 12);
+    g.fill();
+    const t = new THREE.CanvasTexture(c);
+    t.colorSpace = THREE.SRGBColorSpace;
+    return t;
+  })();
+  const petals = new THREE.Points(petalGeo, new THREE.PointsMaterial({ map: petalTex, color: '#ffc4da', size: 0.17, alphaTest: 0.4 }));
+  petals.frustumCulled = false;
+  scene.add(petals);
+  const movePetals = (t) => {
+    sakura.forEach((tr, k) => {
+      const top = 3.2 * tr.s;
+      for (let i = 0; i < PETALS; i++) {
+        const sd = petalSeed[k * PETALS + i];
+        const u = (t * (0.07 + sd[0] * 0.06) + sd[1]) % 1;
+        const a = sd[2] * 6.283 + t * 0.25;
+        const r = (0.5 + sd[3] * 1.5) * tr.s;
+        const o = (k * PETALS + i) * 3;
+        petalPos[o] = tr.x + Math.cos(a) * r + u * 2.6 + Math.sin(t * 1.3 + sd[1] * 30) * 0.25;
+        petalPos[o + 1] = tr.down || tr.fall ? -40 : tr.y + 0.15 + top * (1 - u);
+        petalPos[o + 2] = tr.z + Math.sin(a) * r + u * 1.3 + Math.cos(t * 1.1 + sd[0] * 30) * 0.25;
+      }
+    });
+    petalGeo.attributes.position.needsUpdate = true;
+  };
+
   const shide = torii.userData.shide;
   const zero = new THREE.Matrix4().makeScale(0, 0, 0);
   const axis = new THREE.Vector3();
@@ -663,6 +948,8 @@ export function makeScenery(scene, wingRect = null) {
     },
     update(t, dt = 0) {
       windUniforms.uTime.value = t;
+      foliageUniforms.uTime.value = t;
+      movePetals(t);
       shide.forEach((p, i) => (p.rotation.x = Math.sin(t * 1.8 + i) * 0.3));
       for (const tr of trees) {
         if (tr.fall) {

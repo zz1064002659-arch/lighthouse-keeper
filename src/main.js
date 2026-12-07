@@ -160,7 +160,7 @@ class Game {
     this.world.scenery = makeScenery(scene, this.world.shop.wingRect);
     this.world.scenery.onFell = (tree, at) => this.onTreeFell(tree, at);
     this.world.town = makeSpiritTown(scene);
-    this.world.clouds = makeClouds(scene);
+    this.world.clouds = makeClouds(scene, this.world.water);
     this.world.fireflies = makeFireflies(scene);
     this.world.seaLanterns = makeSeaLanterns(scene);
     this.world.lighthouse.setLevel(1);

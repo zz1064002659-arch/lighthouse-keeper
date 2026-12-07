@@ -38,19 +38,23 @@ export function grassClumpGeometry() {
   const pos = [];
   const colors = [];
   const idx = [];
-  const base = new THREE.Color('#58a632');
-  const tip = new THREE.Color('#d2ee6c');
+  // Deep green in the thick of the tuft, fresh green up the blade, a pale sunlit tip.
+  const base = new THREE.Color('#3f9438');
+  const mid = new THREE.Color('#6cbc3e');
+  const tip = new THREE.Color('#d4f078');
   const c = new THREE.Color();
   const rnd = mulberry32(7);
-  const BLADES = 7;
-  const SEGS = 3;
+  const BLADES = 9;
   for (let b = 0; b < BLADES; b++) {
+    const SEGS = b < 3 ? 3 : 2;
     const a = (b / BLADES) * Math.PI * 2 + rnd() * 0.6;
-    const ox = Math.cos(a) * 0.1;
-    const oz = Math.sin(a) * 0.1;
-    const h = 0.26 + rnd() * 0.26;
-    const w = 0.1 + rnd() * 0.05;
-    const lean = 0.14 + rnd() * 0.18;
+    const out = b < 3 ? 0.04 : 0.13;
+    const ox = Math.cos(a) * out;
+    const oz = Math.sin(a) * out;
+    // A few tall blades stand out of the tuft; the rest fill it in.
+    const h = b < 3 ? 0.46 + rnd() * 0.22 : 0.24 + rnd() * 0.22;
+    const w = 0.085 + rnd() * 0.045;
+    const lean = (b < 3 ? 0.1 : 0.16) + rnd() * 0.2;
     const dx = Math.cos(a);
     const dz = Math.sin(a);
     const px = -dz;
@@ -64,7 +68,10 @@ export function grassClumpGeometry() {
       const cz = oz + dz * bend;
       const y = h * t;
       pos.push(cx - px * half, y, cz - pz * half, cx + px * half, y, cz + pz * half);
-      c.copy(base).lerp(tip, Math.pow(t, 0.8));
+      // Shaded by how high the blade stands, so the short ones stay in the green and only the tall tips pale.
+      const lift = Math.min(1, y / 0.56) * 0.75 + t * 0.25;
+      if (lift < 0.5) c.copy(base).lerp(mid, lift * 2);
+      else c.copy(mid).lerp(tip, (lift - 0.5) * 2);
       colors.push(c.r, c.g, c.b, c.r, c.g, c.b);
     }
     for (let s = 0; s < SEGS; s++) {
@@ -162,7 +169,10 @@ export function windMaterial(uniforms, petals = false) {
         float sway = hgt * hgt * (2.2 * gust + 0.6 * flutter);
         mat3 windIm = mat3(instanceMatrix);
         vec3 windLocal = transpose(windIm) * vec3(0.7, 0.0, 0.35) / dot(windIm[0], windIm[0]);
-        transformed += windLocal * sway;`);
+        transformed += windLocal * sway;
+        // Where a gust lays the blades over they catch the light: pale bands that run across the field.
+        float band = sin(uTime * 0.9 + wpos.x * 0.34 + wpos.z * 0.22 + sin(wpos.z * 0.13 - wpos.x * 0.07) * 2.0) * 0.5 + 0.5;
+        vColor.rgb *= 1.0 + smoothstep(0.55, 1.0, band) * min(hgt * 2.2, 1.0) * 0.38;`);
     shader.fragmentShader = shader.fragmentShader.replace(
       '#include <normal_fragment_begin>',
       '#include <normal_fragment_begin>\nnormal = normalize(vNormal);',
@@ -217,112 +227,253 @@ export function makeSpiritTown(scene) {
   };
 }
 
-// A summer cumulus painted the way a background artist would: billows stacked on a flat base, a clean
-// white side toward the light, periwinkle undersides, and the foot of it dissolving into the haze.
-function cumulusTexture(seed, tall) {
-  const W = 1024;
-  const H = 512;
-  const c = document.createElement('canvas');
-  c.width = W;
-  c.height = H;
-  const g = c.getContext('2d');
+// A cumulus built the way it is drawn: billows stacked on a flat base and modelled as one lit form,
+// then laid in with the tones a background painter uses — white where the sun lands, pale blue in the
+// half-light, periwinkle in the folds and under the belly. Returns straight RGBA, top row first.
+function paintCumulus(seed, W, H, tall) {
   const rnd = mulberry32(seed);
-  const base = H * 0.76;
+  const base = Math.round(H * 0.86);
   const blobs = [];
-  const towers = tall ? 3 + Math.floor(rnd() * 2) : 4 + Math.floor(rnd() * 3);
+  const add = (x, y, r, z) => {
+    const rr = Math.min(r, y - 8);
+    if (rr < 5) return;
+    blobs.push({ x: Math.min(W - rr - 8, Math.max(rr + 8, x)), y, r: rr, z });
+  };
+  const towers = tall ? 3 : 4 + Math.floor(rnd() * 3);
+  const span = tall ? 0.46 : 0.72;
+  const lead = Math.floor(rnd() * towers);
   for (let t = 0; t < towers; t++) {
     const u = (t + 0.5) / towers;
-    const cx = W * (0.16 + 0.68 * (u + (rnd() - 0.5) * 0.5 / towers));
-    const crown = 1 - Math.abs(u - (0.35 + rnd() * 0.3)) * 1.5;
-    const height = H * (tall ? 0.42 : 0.24) * Math.max(0.25, crown) * (0.75 + rnd() * 0.5);
-    const n = 5 + Math.floor(rnd() * 4);
+    const cx = W * (0.5 + span * (u - 0.5 + ((rnd() - 0.5) * 0.5) / towers));
+    const r0 = H * (tall ? 0.15 : 0.2) * (0.85 + rnd() * 0.4);
+    const rank = t === lead ? 1 : 0.4 + rnd() * 0.4;
+    const height = Math.min(base - r0 * 1.7 - 12, H * (tall ? 0.7 : 0.4) * rank);
+    const n = Math.max(2, Math.round(height / (r0 * 0.6)) + 1);
     for (let i = 0; i < n; i++) {
       const k = i / (n - 1);
-      const r = H * (0.165 - 0.085 * k) * (0.8 + rnd() * 0.5);
-      blobs.push({ x: cx + (rnd() - 0.5) * H * 0.36 * (1 - k * 0.55), y: base - r * 0.6 - height * k, r });
+      const r = r0 * (1 - 0.42 * k) * (0.85 + rnd() * 0.3);
+      const x = cx + (rnd() - 0.5) * r0 * 1.2 * (1 - k * 0.6);
+      const y = base - r * 0.7 - height * k;
+      add(x, y, r, rnd() * 14);
+      // Smaller billows budding round the upper edge, and buds on those: the cauliflower head.
+      const buds = 3 + Math.floor(rnd() * 3);
+      for (let b = 0; b < buds; b++) {
+        const a = -Math.PI * (0.08 + 0.84 * rnd());
+        const br = r * (0.36 + rnd() * 0.24);
+        const bx = x + Math.cos(a) * r * 0.84;
+        const by = y + Math.sin(a) * r * 0.84;
+        add(bx, by, br, 10 + rnd() * 26);
+        if (rnd() < 0.65) {
+          const a2 = a + (rnd() - 0.5) * 1.4;
+          add(bx + Math.cos(a2) * br * 0.85, by + Math.sin(a2) * br * 0.85, br * (0.42 + rnd() * 0.2), 18 + rnd() * 26);
+        }
+      }
     }
   }
-  for (let i = 0; i < 11; i++) {
-    const r = H * (0.075 + rnd() * 0.075);
-    blobs.push({ x: W * (0.1 + 0.8 * rnd()), y: base - r * 0.55, r });
+  const skirt = 10 + Math.floor(rnd() * 5);
+  for (let i = 0; i < skirt; i++) {
+    const r = H * (tall ? 0.07 + rnd() * 0.07 : 0.09 + rnd() * 0.09);
+    add(W * (0.5 + (rnd() - 0.5) * (tall ? 0.78 : 0.84)), base - r * 0.55, r, rnd() * 16);
   }
-  blobs.sort((a, b) => b.r - a.r);
-  const disc = (x, y, r, rgb, a, hard = 0.8) => {
-    const grd = g.createRadialGradient(x, y, 0, x, y, r);
-    grd.addColorStop(0, `rgba(${rgb},${a})`);
-    grd.addColorStop(hard, `rgba(${rgb},${a})`);
-    grd.addColorStop(1, `rgba(${rgb},0)`);
-    g.fillStyle = grd;
-    g.beginPath();
-    g.arc(x, y, r, 0, Math.PI * 2);
-    g.fill();
-  };
-  // The body, in its shadow colour.
-  for (const b of blobs) disc(b.x, b.y, b.r, '168,186,228', 1, 0.86);
-  g.globalCompositeOperation = 'source-atop';
-  // Bounce from the sea warms and darkens the belly.
-  const belly = g.createLinearGradient(0, base - H * 0.3, 0, base);
-  belly.addColorStop(0, 'rgba(150,168,214,0)');
-  belly.addColorStop(1, 'rgba(138,158,208,0.75)');
-  g.fillStyle = belly;
-  g.fillRect(0, 0, W, H);
-  // Each billow catches the light on its upper-left shoulder.
+
+  // The cloud as a relief: the highest billow wins at every pixel.
+  const hf = new Float32Array(W * H);
   for (const b of blobs) {
-    disc(b.x - b.r * 0.16, b.y - b.r * 0.22, b.r * 0.98, '232,240,255', 0.85, 0.3);
-    disc(b.x - b.r * 0.26, b.y - b.r * 0.34, b.r * 0.74, '255,255,255', 1, 0.45);
+    const x0 = Math.max(0, Math.floor(b.x - b.r));
+    const x1 = Math.min(W - 1, Math.ceil(b.x + b.r));
+    const y0 = Math.max(0, Math.floor(b.y - b.r));
+    const y1 = Math.min(H - 1, Math.ceil(b.y + b.r));
+    const r2 = b.r * b.r;
+    for (let y = y0; y <= y1; y++) {
+      const dy = y - b.y;
+      for (let x = x0; x <= x1; x++) {
+        const dx = x - b.x;
+        const d2 = dx * dx + dy * dy;
+        if (d2 >= r2) continue;
+        const z = Math.sqrt(r2 - d2) * 0.62 + b.z;
+        const i = y * W + x;
+        if (z > hf[i]) hf[i] = z;
+      }
+    }
   }
-  // Broad soft strokes so the lobes melt into one mass instead of reading as separate balls.
-  for (let i = 0; i < 46; i++) {
-    const b = blobs[Math.floor(rnd() * blobs.length)];
-    const lit = rnd() < 0.6;
-    const a = rnd() * Math.PI * 2;
-    const d = b.r * (0.2 + rnd() * 0.6);
-    disc(b.x + Math.cos(a) * d, b.y + Math.sin(a) * d * 0.8 - (lit ? b.r * 0.2 : -b.r * 0.2), b.r * (0.4 + rnd() * 0.5), lit ? '255,255,255' : '170,188,230', 0.1 + rnd() * 0.14, 0);
+  // Brush the relief out before reading its slopes: the light should model the whole mass with soft
+  // folds in it, not shade every billow as a ball of its own. (The outline is still cut from the
+  // unsoftened relief, so the edge stays crisp.)
+  const soft = new Float32Array(hf);
+  const tmp = new Float32Array(W * H);
+  const R = 5;
+  const boxN = R * 2 + 1;
+  for (let pass = 0; pass < 2; pass++) {
+    for (let y = 0; y < H; y++) {
+      const row = y * W;
+      let s = 0;
+      for (let k = -R; k <= R; k++) s += soft[row + Math.min(W - 1, Math.max(0, k))];
+      for (let x = 0; x < W; x++) {
+        tmp[row + x] = s / boxN;
+        s += soft[row + Math.min(W - 1, x + R + 1)] - soft[row + Math.max(0, x - R)];
+      }
+    }
+    for (let x = 0; x < W; x++) {
+      let s = 0;
+      for (let k = -R; k <= R; k++) s += tmp[Math.min(H - 1, Math.max(0, k)) * W + x];
+      for (let y = 0; y < H; y++) {
+        soft[y * W + x] = s / boxN;
+        s += tmp[Math.min(H - 1, y + R + 1) * W + x] - tmp[Math.max(0, y - R) * W + x];
+      }
+    }
   }
-  // A flat, soft foot.
-  g.globalCompositeOperation = 'destination-out';
-  const foot = g.createLinearGradient(0, base - H * 0.1, 0, base + H * 0.02);
-  foot.addColorStop(0, 'rgba(0,0,0,0)');
-  foot.addColorStop(1, 'rgba(0,0,0,1)');
-  g.fillStyle = foot;
-  g.fillRect(0, base - H * 0.1, W, H);
-  const t = new THREE.CanvasTexture(c);
-  t.colorSpace = THREE.SRGBColorSpace;
-  t.anisotropy = 4;
-  return t;
+  let crown = base;
+  for (const b of blobs) crown = Math.min(crown, b.y - b.r);
+
+  const data = new Uint8ClampedArray(W * H * 4);
+  const LX = -0.48;
+  const LY = 0.74;
+  const LZ = 0.47;
+  const sm = (a, b, v) => {
+    const t = Math.min(1, Math.max(0, (v - a) / (b - a)));
+    return t * t * (3 - 2 * t);
+  };
+  for (let y = 0; y < H; y++) {
+    const belly = sm(base - H * 0.3, base, y);
+    const foot = 1 - sm(base - H * 0.085, base + 2, y);
+    // How far up the whole cloud this row is: the head stands in the sun, the lower body in its own shade.
+    const rise = (base - y) / Math.max(1, base - crown);
+    for (let x = 0; x < W; x++) {
+      const i = y * W + x;
+      const o = i * 4;
+      const hgt = hf[i];
+      if (hgt <= 0 || foot <= 0) {
+        // Transparent, but in the cloud's own colour so its edge never filters toward black.
+        data[o] = 214;
+        data[o + 1] = 228;
+        data[o + 2] = 248;
+        data[o + 3] = 0;
+        continue;
+      }
+      const nx = (soft[i - (x > 0 ? 1 : 0)] - soft[i + (x < W - 1 ? 1 : 0)]) * 0.5;
+      const ny = (soft[i + (y < H - 1 ? W : 0)] - soft[i - (y > 0 ? W : 0)]) * 0.5;
+      const inv = 1 / Math.sqrt(nx * nx + ny * ny + 1);
+      let t = (nx * LX + ny * LY + LZ) * inv * 0.72 + (rise - 0.45) * 0.42;
+      t -= belly * 0.4;
+      const half = sm(-0.02, 0.2, t);
+      const lit = sm(0.36, 0.56, t);
+      const deep = sm(-0.12, -0.5, t);
+      let r = 158 + (212 - 158) * half;
+      let g = 180 + (226 - 180) * half;
+      let b = 228 + (248 - 228) * half;
+      r += (255 - r) * lit;
+      g += (255 - g) * lit;
+      b += (255 - b) * lit;
+      r += (128 - r) * deep * 0.8;
+      g += (154 - g) * deep * 0.8;
+      b += (212 - b) * deep * 0.8;
+      data[o] = r;
+      data[o + 1] = g;
+      data[o + 2] = b;
+      data[o + 3] = Math.min(1, hgt / 2.4) * foot * 255;
+    }
+  }
+  return { data, W, H, base: base / H };
 }
 
-// Cumulus stand in a ring on the horizon, the big ones towering behind the sea stacks; a few small
-// ones ride higher. They are flat paintings that always face the camera, drifting slowly round the island.
-export function makeClouds(scene) {
+// Cumulus stand in ranks round the horizon: a hazy far line, banks in front of it, and a few great
+// towers climbing a third of the way up the sky; small ones ride high overhead. They are paintings that
+// always face the camera and drift slowly round the island. The sea is given a panorama of them to mirror.
+export function makeClouds(scene, water = null) {
   const rnd = mulberry32(5);
-  const mat = (seed, tall) => new THREE.SpriteMaterial({ map: cumulusTexture(seed, tall), transparent: true, depthWrite: false, fog: false });
-  const mats = [mat(11, true), mat(23, true), mat(37, false), mat(41, false), mat(53, true), mat(67, false)];
+  const TAU = Math.PI * 2;
+  const paints = [
+    paintCumulus(11, 1024, 832, true), paintCumulus(23, 1024, 832, true), paintCumulus(31, 1024, 832, true),
+    paintCumulus(37, 1024, 448, false), paintCumulus(41, 1024, 448, false), paintCumulus(53, 1024, 448, false), paintCumulus(67, 1024, 448, false),
+  ].map((p) => {
+    // Texture rows run bottom-up.
+    const flipped = new Uint8Array(p.data.length);
+    for (let y = 0; y < p.H; y++) flipped.set(p.data.subarray(y * p.W * 4, (y + 1) * p.W * 4), (p.H - 1 - y) * p.W * 4);
+    const tex = new THREE.DataTexture(flipped, p.W, p.H, THREE.RGBAFormat);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    tex.magFilter = THREE.LinearFilter;
+    tex.minFilter = THREE.LinearMipmapLinearFilter;
+    tex.generateMipmaps = true;
+    tex.anisotropy = 4;
+    tex.needsUpdate = true;
+    const canvas = document.createElement('canvas');
+    canvas.width = p.W;
+    canvas.height = p.H;
+    canvas.getContext('2d').putImageData(new ImageData(p.data, p.W, p.H), 0, 0);
+    return { W: p.W, H: p.H, base: p.base, tex, canvas };
+  });
+  const mats = [];
+  const byKey = {};
+  const material = (pi, flip, haze) => {
+    const key = `${pi}|${flip}|${haze}`;
+    if (byKey[key]) return byKey[key];
+    let map = paints[pi].tex;
+    if (flip) {
+      map = map.clone();
+      map.repeat.x = -1;
+      map.offset.x = 1;
+      map.needsUpdate = true;
+    }
+    const m = new THREE.SpriteMaterial({ map, transparent: true, depthWrite: false, fog: false, opacity: haze ? 0.7 : 1 });
+    mats.push(m);
+    byKey[key] = m;
+    return m;
+  };
   const ring = new THREE.Group();
-  const N = 10;
-  for (let i = 0; i < N; i++) {
-    const m = mats[i % mats.length];
-    const tall = (i % mats.length) % 3 !== 2 && i % mats.length !== 3;
-    const s = new THREE.Sprite(m);
-    const a = (i / N) * Math.PI * 2 + (rnd() - 0.5) * 0.36;
-    const r = 265 + rnd() * 70;
-    const w = tall ? 170 + rnd() * 90 : 110 + rnd() * 60;
-    const h = w * 0.5;
-    // The texture's foot sits 26% of the height below its centre: stand it just above the sea.
-    s.position.set(Math.cos(a) * r, h * 0.26 + 2 + rnd() * 10, Math.sin(a) * r);
-    s.scale.set(w * (rnd() < 0.5 ? -1 : 1), h, 1);
+  const placed = [];
+  const place = (pi, a, r, w, baseY, haze = false) => {
+    const p = paints[pi];
+    const h = (w * p.H) / p.W;
+    const flip = rnd() < 0.5;
+    const s = new THREE.Sprite(material(pi, flip, haze));
+    const y = baseY + h * (p.base - 0.5);
+    s.position.set(Math.cos(a) * r, y, Math.sin(a) * r);
+    s.scale.set(w, h, 1);
     ring.add(s);
-  }
-  for (let i = 0; i < 7; i++) {
-    const s = new THREE.Sprite(mats[2 + (i % 2)]);
-    const a = rnd() * Math.PI * 2;
-    const r = 230 + rnd() * 90;
-    const w = 60 + rnd() * 50;
-    s.position.set(Math.cos(a) * r, 95 + rnd() * 75, Math.sin(a) * r);
-    s.scale.set(w, w * 0.5, 1);
-    ring.add(s);
-  }
+    placed.push({ p, a, r, w, h, y, flip, haze });
+  };
+  // Far line, low and pale.
+  for (let i = 0; i < 14; i++) place(3 + (i % 4), (i / 14) * TAU + (rnd() - 0.5) * 0.3, 395 + rnd() * 25, 95 + rnd() * 50, -3, true);
+  // Banks.
+  for (let i = 0; i < 10; i++) place(3 + ((i * 3) % 4), (i / 10) * TAU + 0.3 + (rnd() - 0.5) * 0.3, 285 + rnd() * 40, 130 + rnd() * 70, rnd() * 8);
+  // The towers.
+  [0.35, 1.75, 2.95, 4.2, 5.45].forEach((a, i) => place(i % 3, a + (rnd() - 0.5) * 0.3, 335 + rnd() * 30, 250 + rnd() * 80, -6));
+  // High fair-weather puffs.
+  for (let i = 0; i < 6; i++) place(3 + (i % 4), rnd() * TAU, 250 + rnd() * 80, 60 + rnd() * 50, 120 + rnd() * 80);
   scene.add(ring);
+
+  // The same sky unrolled into a strip, azimuth across and height up, for the water to reflect.
+  const PW = 2048;
+  const PH = 512;
+  const TOP = 0.9;
+  const pano = document.createElement('canvas');
+  pano.width = PW;
+  pano.height = PH;
+  const pg = pano.getContext('2d');
+  for (const o of [...placed].sort((a, b) => b.r - a.r)) {
+    const cx = ((((o.a / TAU) % 1) + 1) % 1) * PW;
+    const pw = ((2 * Math.atan(o.w / 2 / o.r)) / TAU) * PW;
+    const tt = (o.y + o.h / 2) / o.r;
+    const tb = (o.y - o.h / 2) / o.r;
+    const y0 = (1 - tt / TOP) * PH;
+    const ph = ((tt - tb) / TOP) * PH;
+    for (const dx of [-PW, 0, PW]) {
+      pg.save();
+      pg.globalAlpha = o.haze ? 0.7 : 1;
+      pg.translate(cx + dx, y0);
+      if (o.flip) pg.scale(-1, 1);
+      pg.drawImage(o.p.canvas, -pw / 2, 0, pw, ph);
+      pg.restore();
+    }
+  }
+  const panoTex = new THREE.CanvasTexture(pano);
+  panoTex.colorSpace = THREE.SRGBColorSpace;
+  panoTex.wrapS = THREE.RepeatWrapping;
+  panoTex.minFilter = THREE.LinearFilter;
+  panoTex.generateMipmaps = false;
+  panoTex.premultiplyAlpha = true;
+  if (water) water.uniforms.uClouds.value = panoTex;
+
   const tint = new THREE.Color();
   return {
     // light: the colour of the day's light; it shows on the clouds before anything else.
@@ -333,6 +484,10 @@ export function makeClouds(scene) {
       tint.multiplyScalar(1 - night * 0.72);
       tint.b += night * 0.08;
       for (const m of mats) m.color.copy(tint);
+      if (water) {
+        water.uniforms.uCloudTurn.value = ring.rotation.y;
+        water.uniforms.uCloudTint.value.copy(tint);
+      }
     },
   };
 }

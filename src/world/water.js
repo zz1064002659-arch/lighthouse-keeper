@@ -35,6 +35,10 @@ uniform float uFogDensity;
 uniform float uNight;
 uniform vec3 uBeamDir;
 uniform float uBeam;
+uniform sampler2D uClouds;
+uniform float uCloudTurn;
+uniform vec3 uCloudTint;
+uniform vec3 uSkyTop;
 varying vec3 vWorld;
 
 float shoreMod(vec2 p) {
@@ -76,7 +80,14 @@ void main() {
   n = normalize(n + vec3(rip.x, 0.0, rip.y) * 0.05 * calm);
   vec3 v = normalize(cameraPosition - vWorld);
   float fres = pow(clamp(1.0 - dot(n, v), 0.0, 1.0), 3.0);
-  col = mix(col, uSky, fres * 0.62);
+  // What the sea mirrors: the sky's own gradient, and the cumulus standing round the horizon.
+  vec3 rd = reflect(-v, n);
+  float rise = max(rd.y, 0.0) / max(length(rd.xz), 0.001);
+  vec3 refl = mix(uSky, uSkyTop, smoothstep(0.0, 1.1, rise));
+  vec4 cl = texture2D(uClouds, vec2((atan(rd.z, rd.x) + uCloudTurn) / 6.2831853, min(rise / 0.9, 1.0)));
+  float ck = 0.9 * step(rise, 0.9);
+  refl = refl * (1.0 - cl.a * ck) + cl.rgb * uCloudTint * ck;
+  col = mix(col, refl, fres * 0.68);
   vec3 hv = normalize(uSunDir + v);
   float nh = clamp(dot(n, hv), 0.0, 1.0);
   // Moonlight lays a soft path on the water rather than a white sheet.
@@ -125,6 +136,10 @@ export function createWater() {
     uNight: { value: 0 },
     uBeamDir: { value: new THREE.Vector3(1, 0, 0) },
     uBeam: { value: 0 },
+    uClouds: { value: null },
+    uCloudTurn: { value: 0 },
+    uCloudTint: { value: new THREE.Color('#ffffff') },
+    uSkyTop: { value: new THREE.Color('#4aa9ee') },
   };
   const mat = new THREE.ShaderMaterial({
     uniforms,

@@ -5,17 +5,18 @@ import { glowMats } from './props.js';
 // clock: 0..1 over a day. Keyframes interpolate sky, light and fog.
 // The look is a painted summer: a deep clean blue overhead, a pale turquoise horizon, and shadows
 // that stay light and cool (amb = sky fill from above, gnd = bounce from below) rather than going brown.
+// Each sky is three colours: top overhead, mid for the broad band above the horizon, hor for the wash on it.
 const KEYS = [
-  { t: 0.18, top: '#34428a', hor: '#f6aa9c', sun: '#ffb08a', si: 1.3, amb: '#a094c8', gnd: '#6c6282', ai: 0.8, fog: '#dcaeb0' },
-  { t: 0.235, top: '#3c86e2', hor: '#fbe2be', sun: '#ffdcae', si: 2.1, amb: '#c2ccf0', gnd: '#8e93ac', ai: 1.05, fog: '#e2e0de' },
-  { t: 0.3, top: '#2b86ea', hor: '#d2f0f2', sun: '#fff0d2', si: 2.4, amb: '#c6d8f6', gnd: '#93a2ba', ai: 1.15, fog: '#cfecf3' },
-  { t: 0.5, top: '#1c7ce8', hor: '#b9eaf5', sun: '#fff8ea', si: 2.5, amb: '#d0e2fa', gnd: '#98aac0', ai: 1.2, fog: '#c4e8f5' },
-  { t: 0.68, top: '#3a7cd8', hor: '#f9daa8', sun: '#ffd096', si: 2.15, amb: '#ccc2e2', gnd: '#9a909e', ai: 1.05, fog: '#e8dcc4' },
-  { t: 0.77, top: '#2c347c', hor: '#f68c5c', sun: '#ff9a5e', si: 1.5, amb: '#b89cc8', gnd: '#7c6888', ai: 0.95, fog: '#c88c7e' },
-  { t: 0.85, top: '#0c1232', hor: '#2b3160', sun: '#a9bcff', si: 0.55, amb: '#4a5a98', gnd: '#2c3252', ai: 0.62, fog: '#1f2650' },
-  { t: 1.0, top: '#0a0f2c', hor: '#262c58', sun: '#a9bcff', si: 0.5, amb: '#4a5a98', gnd: '#2c3252', ai: 0.62, fog: '#1c2349' },
+  { t: 0.18, top: '#2e3c8c', mid: '#8f7cc0', hor: '#f8ac9c', sun: '#ffb08a', si: 1.3, amb: '#a094c8', gnd: '#6c6282', ai: 0.8, fog: '#dcaeb0' },
+  { t: 0.235, top: '#2674e0', mid: '#78b8f0', hor: '#fbe2be', sun: '#ffdcae', si: 2.1, amb: '#c2ccf0', gnd: '#8e93ac', ai: 1.05, fog: '#e2e0de' },
+  { t: 0.3, top: '#1668dc', mid: '#48aef0', hor: '#cdf2f2', sun: '#fff0d2', si: 2.4, amb: '#c6d8f6', gnd: '#93a2ba', ai: 1.15, fog: '#cfecf3' },
+  { t: 0.5, top: '#0e5cd4', mid: '#38a4ee', hor: '#bdf0f2', sun: '#fff8ea', si: 2.5, amb: '#d0e2fa', gnd: '#98aac0', ai: 1.2, fog: '#c4e8f5' },
+  { t: 0.68, top: '#2468d2', mid: '#7ab0e8', hor: '#f9daa8', sun: '#ffd096', si: 2.15, amb: '#ccc2e2', gnd: '#9a909e', ai: 1.05, fog: '#e8dcc4' },
+  { t: 0.77, top: '#28307c', mid: '#9a62a0', hor: '#f88c5a', sun: '#ff9a5e', si: 1.5, amb: '#b89cc8', gnd: '#7c6888', ai: 0.95, fog: '#c88c7e' },
+  { t: 0.85, top: '#0a1030', mid: '#161e4c', hor: '#2b3160', sun: '#a9bcff', si: 0.55, amb: '#4a5a98', gnd: '#2c3252', ai: 0.62, fog: '#1f2650' },
+  { t: 1.0, top: '#080d2a', mid: '#131a44', hor: '#262c58', sun: '#a9bcff', si: 0.5, amb: '#4a5a98', gnd: '#2c3252', ai: 0.62, fog: '#1c2349' },
 ];
-const COLS = ['top', 'hor', 'sun', 'amb', 'gnd', 'fog'];
+const COLS = ['top', 'mid', 'hor', 'sun', 'amb', 'gnd', 'fog'];
 const parsed = KEYS.map((k) => {
   const out = { ...k };
   for (const c of COLS) out[c] = new THREE.Color(k[c]);
@@ -88,6 +89,7 @@ export function createEnvironment(scene, renderer) {
 
       const sky = world.sky.uniforms;
       sky.uTop.value.copy(s.top);
+      sky.uMid.value.copy(s.mid);
       sky.uHorizon.value.copy(s.hor).lerp(s.fog, 0.2);
       sky.uCloud.value.copy(this.tint).lerp(WHITE, 0.55).multiplyScalar(1 - night * 0.8);
       sky.uSunDir.value.copy(sunDir);
@@ -98,7 +100,8 @@ export function createEnvironment(scene, renderer) {
       world.sky.mesh.position.copy(cameraPos);
 
       const w = world.water.uniforms;
-      w.uSky.value.copy(s.hor).lerp(s.top, 0.3);
+      w.uSky.value.copy(s.hor).lerp(s.mid, 0.3);
+      w.uSkyTop.value.copy(s.mid).lerp(s.top, 0.35);
       w.uSunDir.value.copy(lightDir);
       w.uSunColor.value.copy(s.sun).multiplyScalar(0.8);
       // The far sea fades toward the sky's blue rather than the warm haze, and keeps its colour further out.

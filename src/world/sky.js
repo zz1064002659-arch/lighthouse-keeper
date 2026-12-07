@@ -12,6 +12,7 @@ void main() {
 
 const frag = /* glsl */ `
 uniform vec3 uTop;
+uniform vec3 uMid;
 uniform vec3 uHorizon;
 uniform vec3 uSunDir;
 uniform vec3 uSunColor;
@@ -39,21 +40,23 @@ float fbm(vec2 p) {
 void main() {
   vec3 d = normalize(vDir);
   float h = d.y;
-  // Clean blue body with the pale haze kept to a band at the horizon, so the two never mix into grey.
+  // Three bands of paint, the way a summer sky is laid in on a background: a pale wash along the
+  // horizon, clear turquoise above it, cobalt overhead. Kept as separate bands so they never mix to grey.
   float hc = clamp(h, 0.0, 1.0);
-  vec3 body = mix(mix(uTop, vec3(0.8, 0.97, 1.0), 0.46), uTop, pow(hc, 0.55));
-  vec3 col = mix(body, uHorizon, exp(-hc * 7.5));
+  vec3 col = mix(uMid, uTop, smoothstep(0.1, 0.7, hc));
+  col = mix(uHorizon, col, smoothstep(0.0, 0.24, hc));
+  col = mix(col, uHorizon, exp(-hc * 18.0) * 0.55);
   if (h < 0.0) col = uHorizon;
   // High brush-stroke cirrus, dragged out along the wind: only overhead, the horizon belongs to the cumulus.
   if (h > 0.02) {
     vec2 uv = d.xz / (h + 0.22);
     uv = vec2(uv.x * 0.42 + uv.y * 0.2, uv.y * 1.25 - uv.x * 0.3) + vec2(uTime * 0.004, 0.0);
     float streak = fbm(uv * 1.6) * 0.65 + fbm(uv * 4.3 + 9.0) * 0.35;
-    float wisp = smoothstep(0.5, 0.78, streak) * smoothstep(0.06, 0.34, h);
-    col = mix(col, uCloud, wisp * 0.62);
+    float wisp = smoothstep(0.5, 0.78, streak) * smoothstep(0.3, 0.62, h);
+    col = mix(col, uCloud, wisp * 0.5);
   }
   float s = clamp(dot(d, normalize(uSunDir)), 0.0, 1.0);
-  col += uSunColor * (pow(s, 600.0) * 4.0 + pow(s, 12.0) * 0.35);
+  col += uSunColor * (pow(s, 600.0) * 4.0 + pow(s, 12.0) * 0.35 + pow(s, 3.0) * 0.07);
   float m = clamp(dot(d, normalize(uMoonDir)), 0.0, 1.0);
   float edge = 1.0 - 0.0007 * uMoonSize * uMoonSize;
   float disc = smoothstep(edge, edge + 0.00025, m);
@@ -66,7 +69,11 @@ void main() {
     vec3 cell = floor(d * 180.0);
     float r = hash(cell);
     float tw = 0.6 + 0.4 * sin(uTime * 2.0 + r * 40.0);
-    col += vec3(1.0, 0.95, 0.85) * step(0.9965, r) * tw * uStars * smoothstep(0.05, 0.3, h);
+    // Round points of light, a few of them larger and warmer than the rest.
+    float big = step(0.9993, r);
+    float dot2 = length(fract(d * 180.0) - 0.5);
+    float star = smoothstep(0.3 + 0.18 * big, 0.04, dot2) * step(0.9962, r);
+    col += mix(vec3(0.86, 0.92, 1.0), vec3(1.0, 0.93, 0.8), big) * star * (1.0 + big) * tw * uStars * smoothstep(0.05, 0.3, h);
   }
   gl_FragColor = vec4(col, 1.0);
 }
@@ -75,6 +82,7 @@ void main() {
 export function createSky() {
   const uniforms = {
     uTop: { value: new THREE.Color('#4a90d9') },
+    uMid: { value: new THREE.Color('#4aa9ee') },
     uHorizon: { value: new THREE.Color('#cfe6f5') },
     uSunDir: { value: new THREE.Vector3(0, 1, 0) },
     uSunColor: { value: new THREE.Color('#fff6e6') },

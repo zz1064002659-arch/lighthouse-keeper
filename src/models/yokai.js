@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { mesh, smooth, addOutline, lathe } from '../util.js';
 import { glow } from '../world/props.js';
+import { whale, dragon } from './greatYokai.js';
 
 const S = (r, w = 24, h = 16) => new THREE.SphereGeometry(r, w, h);
 const UP = new THREE.Vector3(0, 1, 0);
@@ -59,7 +60,7 @@ export function addFace(parent, {
   return { mouth, eyes, group: g };
 }
 
-function chain(parent, count, radius, len, mat, x, y, z) {
+export function chain(parent, count, radius, len, mat, x, y, z) {
   const root = new THREE.Group();
   root.position.set(x, y, z);
   parent.add(root);
@@ -493,181 +494,6 @@ function seabunny() {
       ears.forEach((p, i) => (p.rotation.z = (i ? -1 : 1) * (0.2 + Math.sin(t * 2.5 + i) * 0.14)));
       gills.rotation.y = Math.sin(t * 1.5) * 0.3;
       body.scale.set(1 + Math.sin(t * 2) * 0.03, 1 - Math.sin(t * 2) * 0.03, 1);
-    },
-  };
-}
-
-// ------------------------------------------------------------------ great yokai
-
-function whale() {
-  const root = new THREE.Group();
-  const body = new THREE.Group();
-  root.add(body);
-  const skin = smooth('#f6f2ea', { roughness: 0.55 });
-  const under = smooth('#e2dccf');
-  const markMat = smooth('#c8402f');
-  part(S(1, 40, 28), skin, 0, 0, 0, body, 1.15, 0.92, 1.9);
-  part(S(0.62, 28, 20), skin, 0, 0.3, 1.25, body, 1.05, 0.8, 1);
-  part(S(0.9, 32, 20), under, 0, -0.26, 0.25, body, 1.02, 0.66, 1.7);
-  for (let i = 0; i < 5; i++) {
-    const gr = mesh(new THREE.TorusGeometry(0.5 + i * 0.07, 0.012, 6, 30, Math.PI * 0.7), smooth('#cfc8ba'), 0, -0.32, 0.9 - i * 0.24, body);
-    gr.rotation.set(0, 0, Math.PI * 1.15);
-    gr.userData.noOutline = true;
-  }
-  const tailPivot = new THREE.Group();
-  tailPivot.position.set(0, 0.1, -1.6);
-  body.add(tailPivot);
-  mesh(new THREE.CylinderGeometry(0.2, 0.55, 1.2, 20), skin, 0, 0, -0.45, tailPivot).rotation.x = Math.PI / 2;
-  for (const s of [-1, 1]) {
-    const lobe = part(S(0.5, 24, 14), skin, s * 0.44, 0, -1.12, tailPivot, 1, 0.1, 0.52);
-    lobe.rotation.y = s * 0.4;
-  }
-  const fins = [-1, 1].map((s) => {
-    const f = part(S(0.45, 22, 14), skin, s * 1.15, -0.38, 0.55, body, 1, 0.12, 0.5);
-    f.rotation.z = s * 0.4;
-    return f;
-  });
-  // Sacred rope: marks it as a spirit of the sea.
-  const rope = mesh(new THREE.TorusGeometry(1.0, 0.06, 10, 40), smooth('#e8d9a8'), 0, 0.02, 0.62, body);
-  rope.scale.set(1.12, 0.94, 1);
-  const paper = new THREE.MeshStandardMaterial({ color: '#ffffff', side: THREE.DoubleSide, roughness: 0.9 });
-  const shide = [];
-  for (let i = 0; i < 5; i++) {
-    const a = Math.PI * (0.2 + i * 0.15);
-    const p = new THREE.Group();
-    p.position.set(Math.cos(a) * 1.13, Math.sin(a) * 0.95 + 0.02, 0.66);
-    body.add(p);
-    for (let k = 0; k < 3; k++) mesh(new THREE.PlaneGeometry(0.11, 0.13), paper, (k % 2) * 0.05 - 0.025, -0.07 - k * 0.12, 0, p).castShadow = false;
-    shide.push(p);
-  }
-  const mask = new THREE.Group();
-  mask.position.set(0, 0.2, 1.72);
-  body.add(mask);
-  const face = addFace(mask, { y: 0.0, z: 0.02, spread: 0.42, eye: 0.085, mouthY: -0.26, tilt: 0.1, R: 0.64 });
-  face.mouth.scale.set(2.2, 0.35, 0.45);
-  for (const s of [-1, 1]) {
-    const m = part(S(0.09, 12, 8), markMat, s * 0.4, 0.2, -0.07, mask, 1.5, 0.35, 0.35);
-    m.rotation.set(0, s * 0.4, s * 0.25);
-    m.userData.noOutline = true;
-  }
-  const brow = part(S(0.11, 14, 10), markMat, 0, 0.28, 0.06, mask, 1, 1.5, 0.3);
-  brow.userData.noOutline = true;
-  part(S(0.05, 10, 8), markMat, 0, 0.47, 0.01, mask, 1, 1, 0.3).userData.noOutline = true;
-  const orbMat = glowMat('#fff6dc', '#ffe2a0', 2, 0.6, { transparent: true, opacity: 0.8 });
-  const orbs = [];
-  for (let i = 0; i < 6; i++) {
-    const o = part(S(0.11, 12, 8), orbMat, 0, 0, 0, root);
-    o.castShadow = false;
-    orbs.push(o);
-  }
-  root.scale.setScalar(1.25);
-  return {
-    root, body, face, hover: 0, big: true,
-    update(t) {
-      tailPivot.rotation.x = Math.sin(t * 1.4) * 0.25;
-      fins.forEach((f, i) => (f.rotation.x = Math.sin(t * 1.4 + i) * 0.2));
-      body.rotation.z = Math.sin(t * 0.7) * 0.05;
-      shide.forEach((p, i) => (p.rotation.x = Math.sin(t * 2 + i) * 0.25));
-      orbs.forEach((o, i) => {
-        const a = t * 0.6 + (i / orbs.length) * Math.PI * 2;
-        o.position.set(Math.cos(a) * 2.0, Math.sin(t * 1.3 + i) * 0.4 + 0.4, Math.sin(a) * 2.6);
-      });
-    },
-  };
-}
-
-function dragon() {
-  const root = new THREE.Group();
-  const body = new THREE.Group();
-  root.add(body);
-  const jade = smooth('#4fb394', { roughness: 0.45 });
-  const belly = smooth('#f4e09a');
-  const gold = smooth('#e9bd52', { metalness: 0.35, roughness: 0.35 });
-  const mane = smooth('#f27d4c');
-  const segs = [];
-  const N = 20;
-  for (let i = 0; i < N; i++) {
-    const r = 0.38 * (1 - i / (N + 3)) + 0.05;
-    const s = new THREE.Group();
-    part(S(r, 18, 14), jade, 0, 0, 0, s);
-    part(S(r * 0.8, 14, 10), belly, 0, -r * 0.32, 0, s, 1, 0.62, 1);
-    const tuft = mesh(new THREE.ConeGeometry(r * 0.3, r * (i % 2 ? 0.75 : 1.05), 10), mane, 0, r * 0.95, 0, s);
-    tuft.rotation.x = -0.45;
-    if (i === 3 || i === 11) {
-      for (const sd of [-1, 1]) {
-        const leg = mesh(new THREE.CapsuleGeometry(r * 0.26, r * 0.5, 4, 8), jade, sd * r * 0.85, -r * 0.6, 0, s);
-        leg.rotation.z = sd * 0.5;
-        part(S(r * 0.3, 10, 8), gold, sd * r * 1.05, -r * 1.05, 0.04, s, 1, 0.7, 1.2);
-      }
-    }
-    if (i === N - 1) {
-      for (let k = 0; k < 3; k++) mesh(new THREE.ConeGeometry(0.06, 0.34, 10), mane, 0, (k - 1) * 0.08, -0.16, s).rotation.x = -Math.PI / 2 + (k - 1) * 0.5;
-    }
-    body.add(s);
-    segs.push(s);
-  }
-  const head = new THREE.Group();
-  body.add(head);
-  part(S(0.43, 26, 18), jade, 0, 0, 0, head, 1, 0.92, 1.08);
-  part(S(0.27, 20, 14), jade, 0, -0.07, 0.4, head, 0.98, 0.66, 1.1);
-  part(S(0.24, 18, 12), belly, 0, -0.16, 0.36, head, 0.9, 0.5, 1.05);
-  for (const s of [-1, 1]) {
-    part(S(0.03, 8, 6), EYE, s * 0.08, -0.02, 0.68, head).userData.noOutline = true;
-    const horn = new THREE.Group();
-    horn.position.set(s * 0.2, 0.3, -0.08);
-    horn.rotation.set(-0.5, 0, -s * 0.35);
-    head.add(horn);
-    mesh(new THREE.ConeGeometry(0.055, 0.5, 12), gold, 0, 0.25, 0, horn);
-    const tine = mesh(new THREE.ConeGeometry(0.035, 0.22, 10), gold, s * 0.07, 0.24, 0.03, horn);
-    tine.rotation.z = -s * 0.9;
-    const tine2 = mesh(new THREE.ConeGeometry(0.03, 0.16, 10), gold, -s * 0.04, 0.36, -0.03, horn);
-    tine2.rotation.z = s * 0.7;
-    const ear = fin(jade, 0.26, 0.2, head, s * 0.36, 0.08, -0.08);
-    ear.rotation.set(0, s > 0 ? -0.5 : Math.PI + 0.5, s * 0.3);
-    for (let k = 0; k < 3; k++) {
-      const m = mesh(new THREE.ConeGeometry(0.07, 0.3, 10), mane, s * 0.26, 0.12 - k * 0.13, -0.3 - k * 0.04, head);
-      m.rotation.set(-1.2, 0, s * 0.8);
-    }
-    const brow = part(S(0.07, 10, 8), smooth('#2f7f66'), s * 0.19, 0.25, 0.35, head, 1.5, 0.3, 0.5);
-    brow.rotation.z = s * 0.45;
-    brow.userData.noOutline = true;
-  }
-  const whiskers = [-1, 1].map((s) => {
-    const c = chain(head, 5, 0.02, 0.15, gold, s * 0.2, -0.08, 0.6);
-    c.root.rotation.set(-1.0, 0, s * 1.2);
-    c.s = s;
-    return c;
-  });
-  const face = addFace(head, { y: 0.12, z: 0.38, spread: 0.19, eye: 0.075, mouthY: -0.27, tilt: -0.12 });
-  face.mouth.position.z += 0.24;
-  const pearlMat = glowMat('#e6fff6', '#9ff0d8', 2.6, 1);
-  const pearl = part(S(0.17, 20, 14), pearlMat, 0, 0, 0, root);
-  pearl.userData.noOutline = true;
-  const pHalo = new THREE.Sprite(new THREE.SpriteMaterial({ map: haloTexture(), color: '#a8ffe6', transparent: true, opacity: 0.45, depthWrite: false, blending: THREE.AdditiveBlending }));
-  pHalo.scale.setScalar(1.1);
-  pearl.add(pHalo);
-  root.scale.setScalar(1.3);
-  const tmp = new THREE.Vector3();
-  return {
-    root, body, face, hover: 0, big: true,
-    update(t) {
-      const pts = [];
-      for (let i = 0; i <= N; i++) {
-        const u = i * 0.3;
-        pts.push(new THREE.Vector3(Math.sin(t * 1.6 - i * 0.42) * 0.5, Math.sin(t * 2.1 - i * 0.5) * 0.35, 1.6 - u));
-      }
-      head.position.copy(pts[0]);
-      tmp.copy(pts[0]).sub(pts[1]).normalize();
-      head.lookAt(head.position.clone().add(tmp));
-      for (let i = 0; i < N; i++) {
-        segs[i].position.copy(pts[i + 1]);
-        segs[i].lookAt(pts[i]);
-      }
-      whiskers.forEach((c) => c.segs.forEach((s, j) => {
-        s.rotation.x = Math.sin(t * 3 + j * 0.9) * 0.25;
-        s.rotation.z = c.s * Math.cos(t * 2.2 + j) * 0.2;
-      }));
-      pearl.position.set(Math.sin(t * 1.2) * 0.4, 1.2 + Math.sin(t * 2) * 0.15, 2.2);
     },
   };
 }
