@@ -818,8 +818,10 @@ class Game {
   place(arg) {
     const st = this.state;
     if (!st.flags.restaurant || this.cine || st.phase === 'night' && this.night.mode !== 'quiet') return;
+    if (arg === 'remove' && this.build.mode !== 'remove' && !this.build.objs.length) return this.ui.toast('木台上还没有摆东西');
     this.ui.closePanel();
-    if (this.build.mode === 'place' && this.build.type === arg) this.build.stop();
+    // Asking for the tool already in hand puts it down again.
+    if (arg === 'remove' ? this.build.mode === 'remove' : this.build.mode === 'place' && this.build.type === arg) this.build.stop();
     else this.build.start(arg);
     this.markDirty();
   }
@@ -1083,7 +1085,7 @@ class Game {
       const how = def.edge ? '<kbd>左键</kbd>装在最近的边线上' : '<kbd>左键</kbd>放下　<kbd>R</kbd>旋转';
       return ui.prompt(`<em>摆放 · ${def.name} ×${b.stock(b.type)}</em>${how}　<kbd>右键</kbd>结束`);
     }
-    if (b.mode === 'remove') return ui.prompt('<em>收回家具</em><kbd>左键</kbd>收回背包　<kbd>右键</kbd>结束');
+    if (b.mode === 'remove') return ui.prompt('<em>收回家具</em><kbd>左键</kbd>点哪件，哪件就回背包　<kbd>X</kbd> / <kbd>右键</kbd>结束');
     if (this.state.phase === 'night' && this.night.mode === 'raid') return ui.prompt(`<kbd>空格</kbd>挥灯驱赶${RAIDERS}`);
     ui.prompt('');
   }
@@ -1189,6 +1191,7 @@ class Game {
       case 'KeyC': this.openStove('cook'); break;
       case 'KeyB': this.openStove('build'); break;
       case 'KeyR': if (this.build.mode) this.build.rotate(); break;
+      case 'KeyX': this.place('remove'); break;
       case 'Space':
         e.preventDefault();
         // At a tree it is the hatchet; anywhere else a hop (over her own railings, for one). On a raid

@@ -24,7 +24,7 @@ export const ITEMS = {
 
 // What Mum left under the lighthouse: enough to repair the lamp, raise the hall, furnish it,
 // and still have a good pile over for dressing the deck on the first morning.
-export const STARTER = { wood: 44, iron: 5, copper: 2, stone: 6, fish: 4, kelp: 3, clam: 3 };
+export const STARTER = { wood: 44, iron: 5, copper: 2, stone: 6, fish: 4, kelp: 4, clam: 4 };
 
 // How much atmosphere the stove spirit asks for before it lets the first guest in.
 export const DAY1_ATMOS = 5;
@@ -63,10 +63,14 @@ export const TREE = { hits: 3, woodPerHit: 1, fellBonus: 1, regrowDays: 1 };
 // Yesterday's favour turns into extra finds on the next ebb.
 export const favorBonus = (favor) => Math.min(14, Math.round(Math.sqrt(Math.max(0, favor)) * 1.1));
 
+// Weighted by what the menu of each tier eats. A soup takes a kelp AND a clam, so the pair has to run a
+// little ahead of the fish for as many soups as skewers to come out of a tide, and the clams ahead of
+// the kelp: shells also go into the wind chime and the potted cherry. From the second tier on fish and
+// kelp go into the rice bowls as well.
 export const TIDE_WEIGHTS = {
-  1: { fish: 3, kelp: 3, clam: 3, wood: 5.5, iron: 1.1, algae: 1.2 },
-  2: { fish: 2.5, kelp: 2.5, clam: 2.5, wood: 5, iron: 1.6, algae: 1.5, shrimp: 3, grape: 2.4 },
-  3: { fish: 2, kelp: 2, clam: 2.5, wood: 5, iron: 2, algae: 1.8, shrimp: 2.5, grape: 2, snail: 2.2, moonfish: 2 },
+  1: { fish: 3, kelp: 3.4, clam: 4, wood: 5.5, iron: 1.1, algae: 1.2 },
+  2: { fish: 2.8, kelp: 2.8, clam: 3, wood: 5, iron: 1.6, algae: 1.5, shrimp: 3, grape: 2.2 },
+  3: { fish: 2.6, kelp: 2.8, clam: 2.8, wood: 5, iron: 2, algae: 1.8, shrimp: 2.5, grape: 2, snail: 2, moonfish: 1.8 },
 };
 
 export const TIDE = {
@@ -230,6 +234,16 @@ export const PHASES = {
 
 export const RESTAURANT = {
   spawnInterval: 13,
+  // The first days are for finding one's feet: guests come further apart (the interval is multiplied
+  // by this, by day), and the hall fills up to its everyday pace over the first week.
+  earlyPace: { 2: 1.6, 3: 1.45, 4: 1.3, 5: 1.15 },
+  // Word of a bare larder gets round: how fast the next guest is on the way when the kitchen has
+  // nothing, one or two helpings to spare beyond what is already ordered (everyday pace from three).
+  leanPace: [0.4, 0.6, 0.8],
+  // Guests lean towards what the kitchen has plenty of: how likely a dish is to be picked with one,
+  // two, three or more helpings to spare, and (shortDish) with none.
+  orderBySpare: [0.55, 0.8, 1],
+  shortDish: 0.12,
   firstSpawn: 4,
   patience: 55,
   bigPatience: 95,

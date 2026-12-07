@@ -90,8 +90,8 @@ export class TideSystem {
     if (st.day === 1) {
       // The first ebb always leaves what tomorrow's big guest will ask for, right below the hall.
       const base = Math.atan2(8.5, 2);
-      const guaranteed = ['wood', 'wood', 'wood', 'fish', 'fish', 'fish', 'kelp', 'kelp', 'clam', 'clam', 'algae', 'wood', 'iron', 'algae'];
-      guaranteed.forEach((id, i) => this.place('item', id, i === 4 ? 1 : 0, base + (i - 7) * 0.07, 0.12 + (i % 3) * 0.3));
+      const guaranteed = ['wood', 'wood', 'wood', 'fish', 'fish', 'fish', 'kelp', 'kelp', 'clam', 'clam', 'algae', 'wood', 'iron', 'algae', 'clam', 'kelp'];
+      guaranteed.forEach((id, i) => this.place('item', id, i === 4 ? 1 : 0, base + (i - 7.5) * 0.07, 0.12 + (i % 3) * 0.3));
     }
     if (st.lhLevel > (st.stockLv || 1)) {
       // The first ebb under a brighter lamp: enough of each new ingredient, close in, for tomorrow's new guests.

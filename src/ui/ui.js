@@ -111,7 +111,7 @@ export class UI {
         </div>
         <div class="keys" id="h-keys">
           <div><b>WASD</b>移动<b>Shift</b>跑<b>拖动</b>视角<b>滚轮</b>缩放</div>
-          <div><b>E</b>互动<b>空格</b>跳 · 砍树<b>C</b>做菜<b>B</b>建造<b>Esc</b>暂停</div>
+          <div><b>E</b>互动<b>空格</b>跳 · 砍树<b>C</b>做菜<b>B</b>建造<b>X</b>收回<b>Esc</b>暂停</div>
         </div>
         <div class="card inv interactive" id="h-inv"></div>
         <div class="prompt" id="h-prompt"></div>
@@ -396,6 +396,10 @@ export class UI {
       return this.slot(id, BUILD_TINT[id], st.furniture[id], BUILDINGS[id].name, how, null, false, `data-act="place" data-arg="${id}"`)
         .replace('class="slot ', `class="slot ${sel ? 'sel ' : ''}`);
     }).join('');
+    // Taking furniture back: first thing right of the dishes, for as long as anything stands on the deck.
+    const takeBack = g.build.objs.length
+      ? `<div class="slot-hint ${g.build.mode === 'remove' ? 'sel' : ''}" data-act="place" data-arg="remove"><b>X</b>收回家具</div>`
+      : '';
     const precious = [];
     for (const id in st.treasures) if (st.treasures[id] > 0) precious.push(this.slot(`tr_${id}`, '#f6d6a8', st.treasures[id], TREASURES[id].name, TREASURES[id].hint));
     for (const id in st.tokens) if (st.tokens[id] > 0) precious.push(this.slot(id, '#cfeef0', st.tokens[id], TOKENS[id].name, TOKENS[id].desc));
@@ -421,7 +425,7 @@ export class UI {
       <div class="inv-group"><div class="label">材料</div><div class="inv-row">${itemSlots(mats)}</div></div>
       <div class="inv-sep"></div>
       <div class="inv-group"><div class="label">菜品</div><div class="inv-row">${dishSlots}</div></div>
-      ${furn.length ? `<div class="inv-sep"></div><div class="inv-group"><div class="label">家具 · 点击摆放</div><div class="inv-row">${furnSlots}</div></div>` : ''}
+      ${furn.length || takeBack ? `<div class="inv-sep"></div><div class="inv-group"><div class="label">${furn.length ? '家具 · 点击摆放' : '家具'}</div><div class="inv-row">${takeBack}${furnSlots}</div></div>` : ''}
       ${precious.length ? `<div class="inv-sep"></div><div class="inv-group"><div class="label">珍藏</div><div class="inv-row">${precious.join('')}</div></div>` : ''}
     `;
   }

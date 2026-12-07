@@ -1,10 +1,10 @@
 import * as THREE from 'three';
-import { YOKAI, RECIPES, QUALITY, RESTAURANT, NORMAL_POOL, TREASURES, TOKENS, TIDE, nextGoal, isMerchantDay, demand } from '../data.js';
+import { YOKAI, RECIPES, ITEMS, QUALITY, RESTAURANT, NORMAL_POOL, TREASURES, TOKENS, TIDE, nextGoal, isMerchantDay, demand } from '../data.js';
 import { makeYokai } from '../models/yokai.js';
 import { makeDish } from '../models/items.js';
 import { DECK, groundAt } from '../world/terrain.js';
 import { damp, rand, pick, angleDamp } from '../util.js';
-import { takeDish, dishCount } from '../state.js';
+import { takeDish, dishCount, itemCount } from '../state.js';
 import { makeGift } from './tide.js';
 import { icon } from '../ui/icons.js';
 
@@ -62,14 +62,20 @@ class Guest {
     this.leaveDir = new THREE.Vector3(Math.cos(a), 0, Math.sin(a));
   }
 
-  // Only dishes whose ingredients the keeper has already found (see `demand`). While a dish is still new
-  // and the kitchen could not make it this minute, the guest would rather have something else.
+  // Only dishes whose ingredients the keeper has already found (see `demand`), and of those the guest
+  // leans towards what the kitchen has plenty of: a dish it could not put out this minute, on top of
+  // what is already ordered, is seldom asked for (a brand-new one next to never).
   pickOrder() {
     const g = this.game;
     const st = g.state;
     const opts = this.def.orders.filter((r) => keen(st, r) > 0);
     if (!opts.length) return 'skewer';
-    return pickBy(opts, (r) => (demand(st, r) < 1 && !g.canMake(r) ? RESTAURANT.newDishShort : 1));
+    const larder = g.restaurant.larder();
+    return pickBy(opts, (r) => {
+      const n = g.restaurant.spare(r, larder);
+      if (n > 0) return RESTAURANT.orderBySpare[Math.min(n, RESTAURANT.orderBySpare.length) - 1];
+      return demand(st, r) < 1 ? RESTAURANT.newDishShort : RESTAURANT.shortDish;
+    });
   }
 
   get order() {
@@ -323,12 +329,71 @@ export class Restaurant {
     return this.game.build.seats().filter((s) => !this.seatBusy(s.key));
   }
 
+  // What the kitchen has once every order already in the hall is set aside: `ready` are the dishes in
+  // the bag, on the fire and on the robot's tray, `left` the ingredients (below zero when the orders
+  // already outrun them).
+  larder() {
+    const g = this.game;
+    const st = g.state;
+    const ready = {};
+    const left = {};
+    for (const id in RECIPES) ready[id] = dishCount(st, id);
+    for (const id in ITEMS) left[id] = itemCount(st, id);
+    for (const c of [g.stove.current, ...g.stove.queue]) if (c) ready[c.id]++;
+    if (g.chef.held && g.chef.job) ready[g.chef.job.id]++;
+    for (const gu of this.guests) {
+      if (gu.state !== 'arrive' && gu.state !== 'wait') continue;
+      for (const id of gu.orders) {
+        if (ready[id] > 0) ready[id]--;
+        else for (const k in RECIPES[id].need) left[k] -= RECIPES[id].need[k];
+      }
+    }
+    return { ready, left };
+  }
+
+  // How many more helpings of a dish that leaves.
+  spare(id, larder = this.larder()) {
+    const need = RECIPES[id].need;
+    let n = Infinity;
+    for (const k in need) n = Math.min(n, Math.floor(Math.max(0, larder.left[k]) / need[k]));
+    return larder.ready[id] + n;
+  }
+
+  // Helpings of anything on today's menu the kitchen has to spare (an ingredient two dishes share is
+  // only counted once).
+  stock() {
+    const st = this.game.state;
+    const larder = this.larder();
+    let total = 0;
+    for (const id in RECIPES) {
+      if (keen(st, id) <= 0) continue;
+      const n = this.spare(id, larder);
+      const cooked = n - larder.ready[id];
+      for (const k in RECIPES[id].need) larder.left[k] -= RECIPES[id].need[k] * cooked;
+      total += n;
+    }
+    return total;
+  }
+
+  // How fast the next guest is on the way: slower while the larder is next to bare.
+  pace(dt) {
+    this.paceT = (this.paceT || 0) - dt;
+    if (this.paceT <= 0) {
+      this.paceT = 0.5;
+      const lean = RESTAURANT.leanPace[this.stock()];
+      // The treasure-bearers come whatever is in the larder (the spirit's pantry covers them).
+      this.paceK = this.queue.length || lean === undefined ? 1 : lean;
+    }
+    return this.paceK;
+  }
+
   startDay() {
     const g = this.game;
     const st = g.state;
     // On day 1 the tutorial walks every guest in by hand.
     this.open = !g.tutorial.day1;
     this.spawnT = RESTAURANT.firstSpawn;
+    this.paceT = 0;
     // Two special guests drop by after the whale on day 2, a day ahead of the merchant: Xiaoxi with the
     // bell and the hermit crab with the conch, so that both robots can be had at the very first stall.
     // They are the first through the door, they wait as long as it takes, and each brings its own
@@ -430,15 +495,16 @@ export class Restaurant {
     if (this.open) {
       this.dayT += dt;
       const busy = this.bigBusy;
-      if (!busy) this.spawnT -= dt;
+      if (!busy) this.spawnT -= dt * this.pace(dt);
       if (!busy && this.spawnT <= 0 && this.freeSeats().length) {
         const bearer = this.queue.length > 0;
         const type = bearer ? this.queue.shift() : this.pickNormal();
         const opts = {};
         if (bearer) {
-          // The treasure-bearers order whatever the kitchen can still manage, and never give up waiting
-          // (the spirit's pantry covers them too, see Tutorial.rescue).
-          opts.orders = [g.canMake('soup') || !g.canMake('skewer') ? 'soup' : 'skewer'];
+          // The treasure-bearers order whichever of the two everyday dishes the kitchen has more of, and
+          // never give up waiting (the spirit's pantry covers them too, see Tutorial.rescue).
+          const larder = this.larder();
+          opts.orders = [this.spare('skewer', larder) > this.spare('soup', larder) ? 'skewer' : 'soup'];
           opts.patience = 9999;
           opts.scripted = true;
           opts.gift = type === 'xiaoxi' ? 'bell' : 'conch';
@@ -447,7 +513,8 @@ export class Restaurant {
         if (gu && gu.special) this.announceSpecial(gu);
         const atmos = g.build.atmos();
         // The second bearer is right behind the first.
-        this.spawnT = this.queue.length ? 5 : RESTAURANT.spawnInterval * (1 - Math.min(0.4, atmos * RESTAURANT.atmosSpawnBonus)) * rand(0.75, 1.2);
+        const early = RESTAURANT.earlyPace[g.state.day] || 1;
+        this.spawnT = this.queue.length ? 5 : RESTAURANT.spawnInterval * early * (1 - Math.min(0.4, atmos * RESTAURANT.atmosSpawnBonus)) * rand(0.75, 1.2);
       }
       if (!busy && this.specialAt > 0 && this.dayT > this.specialAt && this.freeSeats().length) {
         this.specialAt = -1;
