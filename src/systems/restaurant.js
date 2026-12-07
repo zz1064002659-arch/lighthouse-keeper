@@ -134,7 +134,7 @@ class Guest {
         const lines = this.def.thanks.map((text) => ({ name: this.def.name, text }));
         if (rw.token) lines.push({ name: '', text: `获得了「${TOKENS[rw.token].name}」和 ${rw.favor} 点好感。攒够材料，就去灯塔把它升上去。` });
         else lines.push({ name: '', text: `${this.def.name}吃得很满足，留下了 ${rw.favor} 点好感。明天退潮，沙滩上会热闹得多。` });
-        lines.push({ name: '炭炭', text: `下一位大妖的眼光更高：好感要攒到 ${st.goal.favor}，氛围要摆到 ${st.goal.atmos}。两样都够了，第二天一早就是大潮；没够之前，天天都是小潮。目标就写在右上角的数字旁边。` });
+        lines.push({ name: '炭炭', text: `下一位大妖的眼光更高：好感要攒到 ${st.goal.favor}。氛围要摆到 ${st.goal.atmos}。两样都够了，第二天一早就是大潮；没够之前，天天都是小潮。目标就写在右上角的数字旁边。` });
         g.audio.play('upgrade');
         g.ui.dialog(lines);
       }
@@ -162,12 +162,11 @@ class Guest {
             { name: this.def.name, text: '呼……好、好吃！背着它走了这么远，值了。' },
             { name: this.def.name, text: '这个给你，「潮音螺」。贴在耳朵上，能听见别人心里正想吃什么……我用不上，我只想吃。' },
           ];
-          lines.push({
-            name: '炭炭',
-            text: st.treasures.bell
-              ? `两件宝贝啦！${shipDay(st.day)}商船靠岸，都拿去给行商看看——听说人类的工坊能拿它们换会干活的机器人：一个替你赶海，一个替你掌勺。`
-              : `${shipDay(st.day)}商船靠岸，拿去给行商看看——听说人类的工坊肯拿一个会掌勺的机器人来换它。`,
-          });
+          lines.push(
+            st.treasures.bell
+              ? { name: '炭炭', text: `两件宝贝啦！${shipDay(st.day)}商船靠岸，都拿去给行商看看——听说人类的工坊能拿它们换会干活的机器人：一个替你赶海，一个替你掌勺。` }
+              : { name: '炭炭', text: `${shipDay(st.day)}商船靠岸，拿去给行商看看——听说人类的工坊肯拿一个会掌勺的机器人来换它。` },
+          );
           g.ui.dialog(lines);
         } else g.ui.banner(`${this.def.name}送给你一件宝贝：「${TREASURES[id].name}」`, 'gift', TREASURES[id].hint);
         g.audio.play('notify');

@@ -556,6 +556,7 @@ export class UI {
   // One box that stays put for the whole conversation; only its text changes between lines.
   dialog(lines, onDone) {
     this.dialogQueue.push(...lines.map((l) => ({ ...l })));
+    for (const l of lines) if (SPEAKERS[l.name]?.who === 'spirit') this.game.voice.warm(l.text);
     if (onDone) this.dialogQueue[this.dialogQueue.length - 1].onDone = onDone;
     if (!this.dialogEl) this.nextDialog();
   }
