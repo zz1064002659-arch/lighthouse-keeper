@@ -1110,8 +1110,9 @@ class Game {
         d.moved += Math.abs(dx) + Math.abs(dy);
         d.x = e.clientX;
         d.y = e.clientY;
-        const rotate = this.build.mode ? d.button === 2 : true;
-        if (rotate && d.moved > 4 && !this.cine) {
+        // Either button held and dragged turns the camera, placing furniture or not: a press that
+        // travels is never a click (see pointerup).
+        if (d.moved > 4 && !this.cine) {
           this.cam.tyaw -= dx * 0.006;
           this.cam.tpitch = clamp(this.cam.tpitch + dy * 0.004, 0.12, 1.2);
         }
@@ -1120,7 +1121,13 @@ class Game {
     el.addEventListener('pointerup', (e) => {
       const d = this.input.drag;
       this.input.drag = null;
-      if (!d || d.moved > 6 || this.busy || this.cine) return;
+      if (!d || d.moved > 6) return;
+      // A click anywhere on the scene moves a conversation on, not only one on the speech box.
+      if (this.mode === 'play' && this.ui.dialogOpen && !this.ui.modalOpen) {
+        if (d.button === 0) this.ui.nextDialog();
+        return;
+      }
+      if (this.busy || this.cine) return;
       if (d.button === 0) {
         if (this.build.mode) this.build.click();
         else if (this.state.phase === 'night') this.night.playerAttack();
@@ -1178,8 +1185,12 @@ class Game {
       case 'KeyR': if (this.build.mode) this.build.rotate(); break;
       case 'Space':
         e.preventDefault();
-        if (this.state.phase === 'night' && this.night.mode === 'raid') this.night.playerAttack();
-        else if (!this.chop() && this.state.phase === 'night') this.night.playerAttack();
+        // At a tree it is the hatchet; anywhere else a hop (over her own railings, for one). On a raid
+        // night the hop comes with a swing of the lantern.
+        if (this.state.phase === 'night' && this.night.mode === 'raid') {
+          this.night.playerAttack();
+          this.player.jump();
+        } else if (!this.chop() && this.night.mode !== 'sleep') this.player.jump();
         break;
       case 'Escape':
         if (this.build.mode) {

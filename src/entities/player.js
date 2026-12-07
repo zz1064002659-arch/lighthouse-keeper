@@ -3,6 +3,9 @@ import { makePlayerModel, makeStoveModel } from '../models/characters.js';
 import { groundAt, onDock } from '../world/terrain.js';
 import { damp, angleDamp, clamp } from '../util.js';
 
+// A hop of about 1.2 m: enough to clear a railing (0.84 m to the top of its posts) with room to spare.
+const JUMP = { speed: 7, gravity: 20, clear: 0.7 };
+
 export class Player {
   constructor(game) {
     this.game = game;
@@ -16,6 +19,12 @@ export class Player {
     this.walkT = 0;
     this.swingT = 0;
     this.cooldown = 0;
+    // A hop: height above the ground she is standing on (pos.y stays the ground's, so nothing that
+    // reads her position notices), and how fast that is changing.
+    this.jumpY = 0;
+    this.vy = 0;
+    this.air = false;
+    this.landT = 0;
   }
 
   forward() {
@@ -27,12 +36,24 @@ export class Player {
     if (Math.hypot(x, z) > 60) return true;
     const h = groundAt(x, z);
     if (h < g.waterLevel - 0.4 && !onDock(x, z)) return true;
+    const hits = (o, px, pz) => (o.r ? Math.hypot(px - o.x, pz - o.z) < o.r : Math.abs(px - o.x) < o.hw && Math.abs(pz - o.z) < o.hd);
+    // High enough in a hop, railings and other low furniture pass underneath.
+    const over = this.jumpY > JUMP.clear;
     for (const o of g.obstacles()) {
-      if (o.r) {
-        if (Math.hypot(x - o.x, z - o.z) < o.r) return true;
-      } else if (Math.abs(x - o.x) < o.hw && Math.abs(z - o.z) < o.hd) return true;
+      if (o.low && over) continue;
+      // Whatever she is already standing in (she came down on it, or it was put down on her) does not
+      // hold her there: she can always walk out.
+      if (hits(o, x, z) && !hits(o, this.pos.x, this.pos.z)) return true;
     }
     return false;
+  }
+
+  // Off the ground. False when she already is.
+  jump() {
+    if (this.air) return false;
+    this.air = true;
+    this.vy = JUMP.speed;
+    return true;
   }
 
   // A swing of the lantern, or of the hatchet when she is at a tree.
@@ -82,17 +103,40 @@ export class Player {
     }
     const gy = groundAt(this.pos.x, this.pos.z);
     this.pos.y = damp(this.pos.y, gy, 20, dt);
+    if (this.air) {
+      this.vy -= JUMP.gravity * dt;
+      this.jumpY += this.vy * dt;
+      if (this.jumpY <= 0) {
+        this.jumpY = 0;
+        this.vy = 0;
+        this.air = false;
+        this.landT = 0.2;
+        this.game.fx.puff(this.pos.clone().setY(this.pos.y + 0.1), '#f4e6c8', 4, 1.2, 0.35);
+      }
+    }
+    this.landT = Math.max(0, this.landT - dt);
 
     this.cooldown = Math.max(0, this.cooldown - dt);
     this.walkT += dt * (2 + this.speed * 1.7);
     const sw = clamp(this.speed / 4.6, 0, 1.4);
     const m = this.m;
-    m.root.position.copy(this.pos);
+    m.root.position.set(this.pos.x, this.pos.y + this.jumpY, this.pos.z);
     m.root.rotation.y = this.facing;
+    // Stretched on the way up, squashed for a moment on landing.
+    const squash = this.landT / 0.2;
+    const stretch = this.air ? clamp(this.vy / JUMP.speed, 0, 1) * 0.07 : 0;
+    m.root.scale.set(1 + squash * 0.1 - stretch * 0.6, 1 - squash * 0.16 + stretch, 1 + squash * 0.1 - stretch * 0.6);
     const s = Math.sin(this.walkT);
-    m.legL.rotation.x = s * 0.7 * sw;
-    m.legR.rotation.x = -s * 0.7 * sw;
-    m.armL.rotation.x = -s * 0.6 * sw;
+    if (this.air) {
+      // Knees up, free arm flung out.
+      m.legL.rotation.x = damp(m.legL.rotation.x, 0.75, 18, dt);
+      m.legR.rotation.x = damp(m.legR.rotation.x, -0.45, 18, dt);
+      m.armL.rotation.x = damp(m.armL.rotation.x, -1.5, 18, dt);
+    } else {
+      m.legL.rotation.x = s * 0.7 * sw;
+      m.legR.rotation.x = -s * 0.7 * sw;
+      m.armL.rotation.x = -s * 0.6 * sw;
+    }
     m.body.position.y = Math.abs(Math.cos(this.walkT)) * 0.06 * sw + Math.sin(this.walkT * 0.3) * 0.01;
     m.body.rotation.x = sw * 0.06;
     if (this.swingT > 0) {

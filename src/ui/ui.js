@@ -111,7 +111,7 @@ export class UI {
         </div>
         <div class="keys" id="h-keys">
           <div><b>WASD</b>移动<b>Shift</b>跑<b>拖动</b>视角<b>滚轮</b>缩放</div>
-          <div><b>E</b>互动<b>空格</b>砍树<b>C</b>做菜<b>B</b>建造<b>Esc</b>暂停</div>
+          <div><b>E</b>互动<b>空格</b>跳 · 砍树<b>C</b>做菜<b>B</b>建造<b>Esc</b>暂停</div>
         </div>
         <div class="card inv interactive" id="h-inv"></div>
         <div class="prompt" id="h-prompt"></div>
@@ -168,7 +168,7 @@ export class UI {
         ${hasSave ? `<button class="primary" data-act="continue">继续（第 ${saveDay} 天）</button>` : ''}
         <button class="${hasSave ? '' : 'primary'}" data-act="newgame">${hasSave ? '重新开始' : '开始'}</button>
       </div>
-      <div class="help"><b>WASD</b>移动<b>拖动</b>转视角<b>E</b>互动<b>C</b>做菜<b>B</b>建造<b>空格</b>砍树 · 守夜挥灯</div>
+      <div class="help"><b>WASD</b>移动<b>拖动</b>转视角<b>E</b>互动<b>C</b>做菜<b>B</b>建造<b>空格</b>跳 · 砍树 · 守夜挥灯</div>
       <div class="credit">一个 3D 模拟经营原型</div>
     </div>`);
     this.titleEl = el;

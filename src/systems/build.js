@@ -90,9 +90,10 @@ export class BuildSystem {
     const half = DECK.cell / 2;
     return this.objs.filter((o) => !o.hidden).map((o) => {
       const p = o.mesh.position;
-      if (o.b.e === 'h') return { x: p.x, z: p.z, hw: half, hd: 0.2 };
-      if (o.b.e === 'v') return { x: p.x, z: p.z, hw: 0.2, hd: half };
-      return { x: p.x, z: p.z, r: o.b.type === 'table' ? 0.5 : 0.35 };
+      // low: the keeper can hop over it (railings, and the furniture that stands no higher than one).
+      if (o.b.e === 'h') return { x: p.x, z: p.z, hw: half, hd: 0.2, low: true };
+      if (o.b.e === 'v') return { x: p.x, z: p.z, hw: 0.2, hd: half, low: true };
+      return { x: p.x, z: p.z, r: o.b.type === 'table' ? 0.5 : 0.35, low: o.b.type === 'table' || o.b.type === 'flowerBox' };
     });
   }
 
