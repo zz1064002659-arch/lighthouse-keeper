@@ -31,9 +31,10 @@ export const DAY1_ATMOS = 5;
 
 // The spring tide is not on a calendar: it comes the morning after the island has earned it, and brings
 // a big yokai with it. Until then every day is a neap tide. The first one (the whale, day 2) comes for old
-// times' sake; every big guest after that sets the bar for the next. The favour asked is small (well under
-// a day of small guests); the atmosphere is the real ask, so that the keeper has to dress the deck.
-export const GOAL = { favorStep: [40, 90, 140], atmos: [12, 15, 18, 20] };
+// times' sake; every big guest after that sets the bar for the next. The favour asked is a good handful of
+// well-served dishes of the tier the lighthouse has reached by then (100 at Lv1, where a dish earns roughly
+// 10-17; 180 at Lv2; 280 at Lv3); the atmosphere is the other half of the ask, so the deck has to be dressed.
+export const GOAL = { favorStep: [100, 180, 280], atmos: [12, 15, 18, 20] };
 export function nextGoal(favor, served) {
   const i = Math.max(0, served - 1);
   const step = GOAL.favorStep[Math.min(i, GOAL.favorStep.length - 1)];
