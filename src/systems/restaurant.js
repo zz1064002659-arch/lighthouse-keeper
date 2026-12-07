@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { YOKAI, RECIPES, QUALITY, RESTAURANT, NORMAL_POOL, TREASURES, TOKENS, TIDE, GOAL, nextGoal, isBigTideDay, isMerchantDay } from '../data.js';
+import { YOKAI, RECIPES, QUALITY, RESTAURANT, NORMAL_POOL, TREASURES, TOKENS, TIDE, nextGoal, isMerchantDay } from '../data.js';
 import { makeYokai } from '../models/yokai.js';
 import { makeDish } from '../models/items.js';
 import { DECK, groundAt } from '../world/terrain.js';
@@ -41,8 +41,9 @@ class Guest {
     this.leaveDir = new THREE.Vector3(Math.cos(a), 0, Math.sin(a));
   }
 
+  // Only dishes whose ingredients have already washed ashore (see `menuLv`).
   pickOrder() {
-    const lv = this.game.state.lhLevel;
+    const lv = this.game.state.menuLv || 1;
     const opts = this.def.orders.filter((r) => RECIPES[r].lv <= lv);
     return pick(opts.length ? opts : ['skewer']);
   }
@@ -125,7 +126,7 @@ class Guest {
         const lines = this.def.thanks.map((text) => ({ name: this.def.name, text }));
         if (rw.token) lines.push({ name: '', text: `获得了「${TOKENS[rw.token].name}」和 ${rw.favor} 点好感。攒够材料，就去灯塔把它升上去。` });
         else lines.push({ name: '', text: `${this.def.name}吃得很满足，留下了 ${rw.favor} 点好感。明天退潮，沙滩上会热闹得多。` });
-        lines.push({ name: '炭炭', text: `下一位大妖的眼光更高：好感要攒到 ${st.goal.favor}，氛围要摆到 ${st.goal.atmos}，它才肯在大潮那天上岸。目标就写在右上角的数字旁边。` });
+        lines.push({ name: '炭炭', text: `下一位大妖的眼光更高：好感要攒到 ${st.goal.favor}，氛围要摆到 ${st.goal.atmos}。两样都够了，第二天一早就是大潮；没够之前，天天都是小潮。目标就写在右上角的数字旁边。` });
         g.audio.play('upgrade');
         g.ui.dialog(lines);
       }
@@ -140,12 +141,21 @@ class Guest {
         if (isMerchantDay(st.day + 1)) lines.push({ name: '小汐', text: '明天会有人类的商船靠岸。你拿去给行商看看，说不定能换到好东西。' });
         g.ui.dialog(lines);
       } else {
-        // A treasure the keeper has no use for yet comes first, so every trade at the merchant's can be reached.
+        // A treasure the keeper has no use for yet comes first, in the order of TREASURES (the two robots
+        // lead), so every trade at the merchant's can be reached.
         const all = Object.keys(TREASURES);
         const fresh = all.filter((k) => !st.tools[TREASURES[k].trade] && !st.treasures[k]);
-        const id = pick(fresh.length ? fresh : all);
+        const id = fresh.length ? fresh[0] : pick(all);
         st.treasures[id] = (st.treasures[id] || 0) + 1;
-        g.ui.banner(`${this.def.name}送给你一件宝贝：「${TREASURES[id].name}」`, 'gift', TREASURES[id].hint);
+        if (this.scripted && id === 'conch') {
+          // Day 2: the second of the two treasures that buy the robots at tomorrow's stall.
+          const lines = [
+            { name: this.def.name, text: '呼……好、好吃！背着它走了这么远，值了。' },
+            { name: this.def.name, text: '这个给你，「潮音螺」。贴在耳朵上，能听见别人心里正想吃什么……我用不上，我只想吃。' },
+          ];
+          if (isMerchantDay(st.day + 1)) lines.push({ name: '炭炭', text: '两件宝贝啦！明天商船靠岸，都拿去给行商看看——听说人类的工坊能拿它们换会干活的机器人：一个替你赶海，一个替你掌勺。' });
+          g.ui.dialog(lines);
+        } else g.ui.banner(`${this.def.name}送给你一件宝贝：「${TREASURES[id].name}」`, 'gift', TREASURES[id].hint);
         g.audio.play('notify');
       }
       g.markDirty();
@@ -290,17 +300,16 @@ export class Restaurant {
     // On day 1 the tutorial walks every guest in by hand.
     this.open = !g.tutorial.day1;
     this.spawnT = RESTAURANT.firstSpawn;
-    // Xiaoxi drops by after the whale on day 2 with the first treasure, a day ahead of the merchant.
-    this.queue = st.day === 2 ? ['xiaoxi'] : [];
+    // Two special guests drop by after the whale on day 2, a day ahead of the merchant: Xiaoxi with the
+    // bell and the hermit crab with the conch, so that both robots can be had at the very first stall.
+    this.queue = st.day === 2 ? ['xiaoxi', 'hermit'] : [];
     this.spawned = 0;
-    this.specialAt = st.day > 2 && !isBigTideDay(st.day) && Math.random() < RESTAURANT.specialChance ? rand(25, 90) : -1;
-    // The big yokai comes first on a spring tide, and has the island to itself until it has eaten.
-    // It only comes ashore if the island has earned it (see GOAL); otherwise it lingers off the coast and
-    // the small guests come as on any other day, until the keeper makes up what is missing.
-    const bigDay = isBigTideDay(st.day);
-    const ready = g.goalMet();
-    this.bigAt = bigDay && ready ? 12 : -1;
-    this.bigWait = bigDay && !ready;
+    // Later the hermit crab turns up now and then; every day while a robot is still missing.
+    const robotless = ['bell', 'conch'].some((k) => !st.tools[TREASURES[k].trade] && !st.treasures[k]);
+    this.specialAt = st.day > 2 && !st.spring && (robotless || Math.random() < RESTAURANT.specialChance) ? rand(25, 90) : -1;
+    // A spring tide only comes once the island has earned it (see GOAL), and it brings a big yokai:
+    // it comes first, and has the island to itself until it has eaten.
+    this.bigAt = st.spring ? 12 : -1;
     this.bigGuest = null;
     this.dayT = 0;
   }
@@ -343,7 +352,7 @@ export class Restaurant {
   }
 
   pickNormal() {
-    const lv = this.game.state.lhLevel;
+    const lv = this.game.state.menuLv || 1;
     const pool = NORMAL_POOL.filter((id) => YOKAI[id].lv <= lv);
     const w = pool.map((id) => (YOKAI[id].lv === lv ? 1.6 : 1));
     let r = Math.random() * w.reduce((a, b) => a + b, 0);
@@ -363,10 +372,12 @@ export class Restaurant {
       if (!busy && this.spawnT <= 0 && this.freeSeats().length) {
         const type = this.queue.length ? this.queue.shift() : this.pickNormal();
         const opts = {};
-        if (type === 'xiaoxi') {
-          // She orders whatever the kitchen can still manage after the whale.
+        if (type === 'xiaoxi' || type === 'hermit') {
+          // The two treasure-bearers of day 2 order whatever the kitchen can still manage after the whale,
+          // and wait a long time for it (the spirit's pantry covers them too, see Tutorial.rescue).
           opts.orders = [g.canMake('soup') || !g.canMake('skewer') ? 'soup' : 'skewer'];
           opts.patience = 150;
+          opts.scripted = true;
         }
         const gu = this.spawn(type, opts);
         if (gu && gu.special) this.announceSpecial(gu);
@@ -378,15 +389,10 @@ export class Restaurant {
         const gu = this.spawn('hermit');
         if (gu) this.announceSpecial(gu);
       }
-      if (this.bigWait && g.state.phase === 'day' && this.dayT < GOAL.latest && g.goalMet()) {
-        this.bigWait = false;
-        this.bigAt = this.dayT + 5;
-        g.ui.banner('好感和氛围都够了！', 'big', '外海的大妖掉头往岛上来了', 5);
-        g.audio.play('notify');
-      }
       if (this.bigAt > 0 && this.dayT > this.bigAt) {
         this.bigAt = -1;
-        const lv = g.state.lhLevel;
+        // Like the small guests, it only asks for what the tide has already brought (see `menuLv`).
+        const lv = g.state.menuLv || 1;
         const type = lv === 1 ? 'whale' : lv === 2 ? 'dragon' : pick(['whale', 'dragon']);
         const first = g.tutorial.step === 'whale';
         this.spawn(type, first ? { patience: 9999, scripted: true, dist: 34 } : {});

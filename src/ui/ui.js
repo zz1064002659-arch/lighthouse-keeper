@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import {
   ITEMS, RECIPES, LIGHTHOUSE, BUILDINGS, BUILD_ORDER, EXPAND, RAIDERS, RESTAURANT, TREASURES, TOKENS, TOOLS, MERCHANT_GOODS, PHASES, HALL,
-  ROBOT, robotCarry, isBigTideDay, isMerchantDay, favorBonus,
+  ROBOT, CHEF, robotCarry, isMerchantDay, favorBonus,
 } from '../data.js';
 import { itemCount, dishCount, canAfford } from '../state.js';
 import { TIDES } from '../world/terrain.js';
@@ -241,7 +241,7 @@ export class UI {
     this.updateDial(clamp(prog, 0, 1), pic);
 
     // Tide gauge: where the waterline sits between the far flats and the grass.
-    const big = isBigTideDay(st.day);
+    const big = !!st.spring;
     const level = g.waterLevel;
     const prev = this._tidePrev ?? level;
     // A jump (a new day's dawn level) says nothing about which way the water is going.
@@ -293,8 +293,8 @@ export class UI {
       chip.classList.toggle('met', goal.met);
       let text;
       if (goal.day1) text = `${icon('spirit', 'xs')}炭炭：氛围摆到 <b>${goal.atmos}</b> 就开门迎客`;
-      else if (goal.met) text = `${icon('tide_spring', 'xs')}好感、氛围都够了：${big && st.phase === 'day' ? '大妖今天就上岸' : '下次大潮，大妖会上岸'}`;
-      else text = `${icon('tide_spring', 'xs')}想引来下一位大妖：<b>${g.goalLack()}</b>`;
+      else if (goal.met) text = `${icon('tide_spring', 'xs')}${big && st.phase === 'day' && g.restaurant.bigBusy ? '今天大潮：先招待好大妖' : '好感、氛围都够了：<b>明天就是大潮</b>'}`;
+      else text = `${icon('tide_spring', 'xs')}引来大潮和大妖：<b>${g.goalLack()}</b>`;
       this.setHTML('h-goalchip', text);
     }
 
@@ -403,7 +403,17 @@ export class UI {
       if (!st.tools[id] || !TOOLS[id]) continue;
       const robot = id === 'robot';
       const carry = robotCarry(st.robotLv);
-      precious.push(this.slot(`tool_${id}`, '#d4e4f0', robot ? `×${carry}` : '', TOOLS[id].name, robot ? `${TOOLS[id].desc}现在一趟能带 ${carry} 件；行商那里能换更大的背篓。` : TOOLS[id].desc));
+      let badge = '';
+      let desc = TOOLS[id].desc;
+      if (robot) {
+        badge = `×${carry}`;
+        desc = `${desc}现在一趟能带 ${carry} 件；行商那里能换更大的背篓。`;
+      } else if (id === 'chef') {
+        const grade = CHEF.grades[Math.min(CHEF.grades.length, st.chefLv || 1) - 1];
+        badge = grade;
+        desc = `${desc}现在是「${grade}」；行商那里能改装得更快。`;
+      }
+      precious.push(this.slot(`tool_${id}`, '#d4e4f0', badge, TOOLS[id].name, desc));
     }
     this.$('h-inv').innerHTML = `
       <div class="inv-group"><div class="label">食材</div><div class="inv-row">${itemSlots(food)}</div></div>
@@ -860,7 +870,7 @@ export class UI {
         <div class="tr-body"><div class="name">${tool.name}</div><div class="need">${tool.desc}</div><div class="src">用「${t.name}」换${owned ? ' · 已拥有' : ''}</div></div>
         <button class="sm" ${n ? '' : 'disabled'} data-act="trade" data-arg="${id}">交换</button></div>`;
     }).join('');
-    const goods = MERCHANT_GOODS.filter((x) => x.id !== 'robotUp').map((x) => {
+    const goods = MERCHANT_GOODS.filter((x) => !x.workshop).map((x) => {
       const owned = x.once && st.tools[x.id];
       const can = !owned && st.coins >= x.cost;
       return `<div class="good ${owned ? 'locked' : ''}">
@@ -868,23 +878,35 @@ export class UI {
         <div class="name">${x.name}</div><div class="need">${x.desc}</div>
         <button class="sm price ${can ? '' : 'short'}" ${can ? '' : 'disabled'} data-act="buy" data-arg="${x.id}">${owned ? '已有' : `${icon('coin', 'xs')}${x.cost}`}</button></div>`;
     }).join('');
-    // The gleaner's basket: one size up per purchase, priced by the size it has now.
-    const lv = st.robotLv || 1;
-    const up = ROBOT.upgrades[lv - 1];
-    const sizes = ROBOT.carry.map((n, i) => `<i class="${i < lv ? 'on' : ''}">${n}</i>`).join('');
-    let upName = up ? up.name : '背篓已经是最大的了';
-    let upDesc = up ? `赶海机器人一趟 ${robotCarry(lv)} 件 → <b>${robotCarry(lv + 1)} 件</b>` : `赶海机器人一趟能带回 ${robotCarry(lv)} 件`;
-    let upBtn = up ? `${icon('coin', 'xs')}${up.cost}` : '已是最大';
-    if (!st.tools.robot) {
-      upName = '背篓改装';
-      upDesc = '给赶海机器人换更大的背篓，一趟带回更多东西';
-      upBtn = '先换到机器人';
-    }
-    const upCan = st.tools.robot && up && st.coins >= up.cost;
-    const upgrade = `<div class="trade upg ${st.tools.robot ? '' : 'locked'}">
-        <div class="tile" style="--tint:#d4e4f0">${icon('tool_robot')}</div>
-        <div class="tr-body"><div class="name">${upName}</div><div class="need">${upDesc}</div><div class="src sizes">背篓 ${sizes} 件</div></div>
-        <button class="sm price ${upCan ? '' : 'short'}" ${upCan ? '' : 'disabled'} data-act="buy" data-arg="robotUp">${upBtn}</button></div>`;
+    // The two robots start out slow and are fitted up a grade per purchase, priced by the grade they have now.
+    const card = (o) => {
+      const up = o.ups[o.lv - 1];
+      const pips = o.pips.map((n, i) => `<i class="${i < o.lv ? 'on' : ''}">${n}</i>`).join('');
+      let name = up ? up.name : o.maxName;
+      let desc = up ? o.next : o.max;
+      let btn = up ? `${icon('coin', 'xs')}${up.cost}` : '已是最高';
+      if (!o.owned) {
+        name = o.title;
+        desc = o.pitch;
+        btn = '先换到它';
+      }
+      const can = o.owned && up && st.coins >= up.cost;
+      return `<div class="upg ${o.owned ? '' : 'locked'}">
+        <div class="tile" style="--tint:#d4e4f0">${icon(o.icon)}</div>
+        <div class="tr-body"><div class="name">${name}</div><div class="need">${desc}</div><div class="src sizes ${o.wide ? 'wide' : ''}">${pips}</div></div>
+        <button class="sm price ${can ? '' : 'short'}" ${can ? '' : 'disabled'} data-act="buy" data-arg="${o.id}">${btn}</button></div>`;
+    };
+    const rlv = st.robotLv || 1;
+    const clv = st.chefLv || 1;
+    const upgrade = `<div class="upgs">${card({
+      id: 'robotUp', icon: 'tool_robot', owned: st.tools.robot, lv: rlv, ups: ROBOT.upgrades, pips: ROBOT.carry,
+      title: '背篓改装', pitch: '给赶海机器人换大背篓，一趟带回更多', maxName: '背篓已是最大',
+      next: `赶海一趟 ${robotCarry(rlv)} 件 → <b>${robotCarry(rlv + 1)} 件</b>`, max: `赶海一趟能带回 ${robotCarry(rlv)} 件`,
+    })}${card({
+      id: 'chefUp', icon: 'tool_chef', owned: st.tools.chef, lv: clv, ups: CHEF.upgrades, pips: CHEF.grades, wide: true,
+      title: '掌勺改装', pitch: '给掌勺机器人换机芯，走得快、出菜快', maxName: '已经是主厨了',
+      next: `${CHEF.grades[clv - 1]} → <b>${CHEF.grades[clv] || ''}</b>：走得更快，出菜更快`, max: '走得最快，灶台上出菜也最快',
+    })}</div>`;
     return `<h2><span>${icon('coin', 'hd')}行商的货摊</span><button class="x" data-act="close">关闭 <kbd>Esc</kbd></button></h2>
       <div class="hint quote">「妖怪的宝贝我都收。灵贝嘛……妖怪们不稀罕，我们人可稀罕得很。」</div>
       <h3>以物易物</h3>${tr}

@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { DECK, SHOP_POS } from '../world/terrain.js';
-import { LIGHTHOUSE, RECIPES, STARTER, ITEMS, TOKENS, RAIDERS, BUILDINGS, DAY1_ATMOS, isBigTideDay, isMerchantDay } from '../data.js';
+import { LIGHTHOUSE, RECIPES, STARTER, ITEMS, TOKENS, RAIDERS, BUILDINGS, DAY1_ATMOS, isMerchantDay } from '../data.js';
 import { addItem, canAfford, dishCount, itemCount } from '../state.js';
 import { icon } from '../ui/icons.js';
 
@@ -273,7 +273,7 @@ export class Tutorial {
       W(`这个你收好：「${TOKENS[rw.token].name}」。它很珍贵，只有我们大妖身上才有。`),
       W('用它可以让灯塔进化。灯照得更远，就会有更多妖怪知道你这里开张了，愿意过来坐一坐。'),
       W('而且，更亮的灯会把更深处的东西引上岸。退潮之后，你能捡到以前见不到的稀罕东西。'),
-      W('灯要一直亮着啊，小五。下次大潮，我再来。'),
+      W('灯要一直亮着啊，小五。等这座岛再热闹些，我还来。'),
     ], () => (g.cine = null));
     const goal = g.state.goal;
     g.ui.dialog([
@@ -281,9 +281,10 @@ export class Tutorial {
       S('记住咯，就两件事——'),
       S('好感，决定退潮后东西的「多少」；灯塔的等级，决定东西的「稀有」。灯塔没升级之前，稀罕货是不会上岸的。'),
       S('等木头和铁件攒够了，就带着鳞片去灯塔把它升上去！'),
-      S('还有一件要紧事。白鲸灵是看着你长大的，才头一个来捧场；别的大妖可没这么好说话——岛上得够热闹、够好看，它们才肯在大潮那天上岸。'),
-      S(`下一位大妖要看到：好感攒到 ${goal.favor}，氛围摆到 ${goal.atmos}。目标我写在右上角了，就在好感和氛围的数字旁边。`),
-      S('好感不难，把明天上门的客人都招待好就够了。氛围得靠你自己摆：灯笼、盆栽、栏杆，多摆几样。下一次大潮在第 5 天，来得及！好啦，小客人们也该到了——开张！'),
+      S('还有一件要紧事。白鲸灵是看着你长大的，今天的大潮才把它头一个送来捧场。往后可没有白来的大潮——岛上得够热闹、够好看，大潮才会再来，把下一位大妖送上岸。'),
+      S(`要看两个数：好感攒到 ${goal.favor}，氛围摆到 ${goal.atmos}。目标我写在右上角了，就在好感和氛围的数字旁边。`),
+      S('好感不难，把今天上门的小客人招待好就差不多了。要紧的是氛围，这得靠你自己摆：灯笼、行灯、盆栽、栏杆，按 B 多做几样，木头不够就去砍树。'),
+      S('两样都够的那天，第二天一早就是大潮；没够之前，天天都是小潮。好啦，小客人们也该到了——听说今天还有两位带着宝贝的稀客，开张！'),
     ], () => {
       this.set('done');
       g.state.flags.tutorialDone = true;
@@ -347,7 +348,8 @@ export class Tutorial {
     this.checkT -= dt;
     if (this.checkT <= 0) {
       this.checkT = 1.5;
-      if (this.step !== 'done') {
+      // Through the whole of day 2 as well: the two treasure-bearers must not leave hungry.
+      if (this.step !== 'done' || g.state.day === 2) {
         for (const gu of g.restaurant.guests) if (gu.scripted && gu.waiting) this.rescue(gu);
       }
     }
@@ -448,14 +450,14 @@ export class Tutorial {
     }
     const big = g.restaurant.guests.find((x) => x.big && x.state !== 'leave');
     if (big) return { who: 'spirit', text: `${big.def.name}来了！先把它招待好，小客人们会等一等的。` };
-    if (isBigTideDay(st.day) && g.restaurant.bigAt > 0) return { who: 'spirit', text: '今天是大潮，大妖怪就要到了。' };
+    if (st.spring && g.restaurant.bigAt > 0) return { who: 'spirit', text: '今天是大潮，大妖怪就要到了。' };
     const lack = g.goalLack();
-    if (lack && g.restaurant.bigWait) return { who: 'spirit', text: `大妖在外海看着呢：${lack}。${this.lackTip()}今天补够了，它还会上岸！` };
     if (g.merchant.present) return { who: 'spirit', text: '人类的商船靠岸了，行商在码头尽头等着呢。' };
     if (isMerchantDay(st.day) && g.merchantAt > 0) return { who: 'spirit', text: '听说今天会有人类的商船经过。' };
     if (g.morning && g.tide.remaining() > 0) return { who: 'spirit', text: '潮水还没涨满，沙滩上还留着些东西。趁水漫上来之前去捡！' };
     if (!g.restaurant.guests.length && itemCount(st, 'wood') < 4) return { who: 'spirit', text: '木头不多了。走到树跟前按空格，可以砍树。' };
-    if (lack) return { who: 'spirit', text: `想在下次大潮请来大妖：${lack}。${this.lackTip()}` };
+    if (lack) return { who: 'spirit', text: `想引来大潮和下一位大妖：${lack}。${this.lackTip()}够了，第二天就是大潮。` };
+    if (!st.spring && g.springTomorrow()) return { who: 'spirit', text: '好感和氛围都够啦！明天一早就是大潮，备好食材等大妖上岛。' };
     return { who: 'spirit', text: '涨潮营业中。客人头上是它想吃的菜，按 C 开炉。' };
   }
 

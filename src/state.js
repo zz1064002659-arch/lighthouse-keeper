@@ -19,9 +19,17 @@ export function newState() {
     tokens: {},
     tools: { robot: false, chef: false, pot: false, net: false, bell: false },
     robotLv: 1,
-    // What the next big yokai wants to see before it comes ashore ({ favor, atmos }); null until one has been served.
+    chefLv: 1,
+    // Today is a spring tide. Decided overnight: day 2 always is, after that only once `goal` has been met.
+    spring: false,
+    // What the island must show before the next spring tide brings a big yokai: { favor, atmos, due }.
+    // Null until the first one has been served; `due` latches the moment both figures are reached.
     goal: null,
     bigServed: 0,
+    // Which guests come and what they order lags the lighthouse: `stockLv` is the level of the last evening
+    // ebb, `menuLv` follows it the next morning, so nobody asks for a dish before its ingredients have washed up.
+    menuLv: 1,
+    stockLv: 1,
     buildings: [],
     gifts: [],
     stolen: [],
@@ -114,6 +122,9 @@ export function load() {
     const raw = localStorage.getItem(SAVE_KEY);
     if (!raw) return null;
     const st = JSON.parse(raw);
+    // Saves from before the tide followed the goal: keep the day they were on as it was.
+    if (st.spring === undefined) st.spring = st.day % 3 === 2;
+    if (st.menuLv === undefined) st.menuLv = st.stockLv = st.lhLevel || 1;
     const base = newState();
     return { ...base, ...st, flags: { ...base.flags, ...st.flags }, tools: { ...base.tools, ...st.tools } };
   } catch (e) {

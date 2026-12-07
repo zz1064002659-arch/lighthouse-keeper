@@ -32,7 +32,7 @@ import { Voice } from './voice.js';
 import { FX } from './fx.js';
 import {
   PHASES, LIGHTHOUSE, RECIPES, NIGHT, BUILDINGS, ITEMS, QUALITY, HALL, EXPAND, TREE, TIDE, RAIDERS,
-  isBigTideDay, isMerchantDay, favorBonus, nextGoal,
+  isMerchantDay, favorBonus, nextGoal,
 } from './data.js';
 import {
   newState, save, load, clearSave, canAfford, takeItem, addItem, addDish, itemCount, dishCount, pay,
@@ -195,8 +195,15 @@ class Game {
     this.build.rebuild();
   }
 
-  tideLevels(day) {
-    return isBigTideDay(day) ? TIDES.spring : TIDES.neap;
+  // Today's tide.
+  tideLevels() {
+    return this.state.spring ? TIDES.spring : TIDES.neap;
+  }
+
+  // Will tomorrow be a spring tide? Day 2 always is; after that only once the island has earned it.
+  springTomorrow() {
+    const st = this.state;
+    return st.day === 1 || !!(st.goal && st.goal.due);
   }
 
   lhCap() {
@@ -222,14 +229,23 @@ class Game {
     if (day1) return { favor: null, atmos: day1, haveAtmos: atmos, atmosOk: atmos >= day1, favorOk: true, met: atmos >= day1, day1: true };
     const goal = st.goal;
     if (!goal) return null;
-    const favorOk = st.favor >= goal.favor;
-    const atmosOk = atmos >= goal.atmos;
-    return { favor: goal.favor, atmos: goal.atmos, haveAtmos: atmos, favorOk, atmosOk, met: favorOk && atmosOk };
+    // Once reached it stays reached: the tide is already on its way, whatever is carried off in the night.
+    const due = !!goal.due;
+    const favorOk = due || st.favor >= goal.favor;
+    const atmosOk = due || atmos >= goal.atmos;
+    return { favor: goal.favor, atmos: goal.atmos, haveAtmos: atmos, favorOk, atmosOk, met: favorOk && atmosOk, due };
   }
 
-  goalMet() {
-    const v = this.goalView();
-    return !v || v.day1 || v.met;
+  // The moment both figures are reached, tomorrow's spring tide is settled.
+  checkGoal() {
+    const st = this.state;
+    const goal = st.goal;
+    if (!goal || goal.due || st.tut !== 'done' || this.mode !== 'play') return;
+    if (st.favor < goal.favor || this.build.atmos() < goal.atmos) return;
+    goal.due = true;
+    this.ui.banner('好感和氛围都够了！', 'big', '明天一早就是大潮，大妖会顺着潮水上岛。记得备好食材', 7);
+    this.audio.play('big');
+    this.markDirty();
   }
 
   // "好感还差 30、氛围还差 2.5", or '' when nothing is missing.
@@ -333,15 +349,16 @@ class Game {
     this.paused = false;
     this.timeScale = 1;
     this.waterAnim = null;
-    this.waterLevel = this.dawnLevel(st.day);
+    this.waterLevel = this.dawnLevel();
     this.markDirty();
   }
 
   // Where the sea stands when a day begins. The first day is the scripted one and opens at the high mark;
   // after that every morning starts part-way out and climbs to its peak around noon.
-  dawnLevel(day) {
-    if (day < 2) return this.tideLevels(day).high;
-    return TIDE.morningLevel[isBigTideDay(day) ? 'spring' : 'neap'];
+  dawnLevel() {
+    const st = this.state;
+    if (st.day < 2) return this.tideLevels().high;
+    return TIDE.morningLevel[st.spring ? 'spring' : 'neap'];
   }
 
   placePlayer(x, z, facing, camYaw = null) {
@@ -367,34 +384,29 @@ class Game {
     st.phase = name;
     this.phaseT = 0;
     this.phaseDur = PHASES[name].dur;
-    const big = isBigTideDay(st.day);
-    const tides = this.tideLevels(st.day);
+    const big = !!st.spring;
+    const tides = this.tideLevels();
     if (name === 'day') {
       this.backCount = 0;
       this.morning = st.day > 1;
       if (this.morning) {
         // The tide is still coming in: a little is left on the sand until the water covers it toward noon.
-        this.waterLevel = Math.min(this.waterLevel, this.dawnLevel(st.day));
+        this.waterLevel = Math.min(this.waterLevel, this.dawnLevel());
         this.animateWater(this.waterLevel, tides.high, PHASES.day.dur * TIDE.morningRise);
         this.tide.spawnMorning();
       } else this.animateWater(this.waterLevel, tides.high, 8);
       this.restaurant.startDay();
       this.merchantAt = isMerchantDay(st.day) ? 10 : -1;
       if (!this.tutorial.onDayStart() && st.day > 1) {
-        ui.banner(`第 ${st.day} 天 · 清晨`, 'day', '潮水还没涨满：沙滩上留着些东西，客人也陆续上岛了', 4.5);
-        if (big && this.restaurant.bigWait) {
-          // The spring tide is here but the island has not earned its big guest yet.
-          this.after(1.2, () => {
-            ui.banner('今天是大潮，可大妖还在外海观望', 'big', `${this.goalLack()}。今天补够了，它还会上岸`, 8);
-            this.audio.play('notify');
-          });
-        } else if (big) {
+        ui.banner(`第 ${st.day} 天 · 清晨`, 'day', '潮水还没涨满：沙滩上留着不少食材，客人也陆续上岛了', 4.5);
+        if (big) {
           this.after(1.2, () => {
             ui.banner('今天是大潮！', 'big', '大妖会最先上岛。招待好它，小客人们才会跟着来', 7);
             this.audio.play('big');
           });
-        } else if (isMerchantDay(st.day)) {
-          this.after(2.4, () => ui.banner('听说今天会有人类商船经过', 'human', '它会停在码头尽头，一直待到天黑', 5));
+        }
+        if (isMerchantDay(st.day)) {
+          this.after(big ? 9 : 2.4, () => ui.banner('听说今天会有人类商船经过', 'human', '它会停在码头尽头，一直待到天黑', 5));
         }
       }
     } else if (name === 'ebb') {
@@ -476,17 +488,18 @@ class Game {
     const st = this.state;
     this.paused = true;
     const next = st.day + 1;
-    const big = isBigTideDay(next);
+    const big = this.springTomorrow();
     const merchant = isMerchantDay(next);
     const bonus = favorBonus(st.log.favor);
     const goal = this.goalView();
     const lack = this.goalLack();
-    let fc = '明天是普通的小潮。';
-    if (big) fc = lack ? `<b>明天是大潮</b>，可大妖还不一定肯上岸：${lack}。` : '<b>明天是大潮！</b>大妖会最先上岛，记得备好食材。';
-    else if (merchant) fc = '<b>明天会有人类商船靠岸。</b>带着宝贝去码头找行商吧。';
+    const ship = '<b>明天会有人类商船靠岸。</b>带着宝贝去码头找行商吧。';
+    let fc = lack ? `明天还是小潮。<b>${lack}</b>——够了，第二天就是大潮。` : '明天是普通的小潮。';
+    if (big) fc = `<b>明天是大潮！</b>大妖会最先上岛，记得备好食材。${merchant ? `<br>${ship}` : ''}`;
+    else if (merchant) fc = `${ship}${lack ? `<br>想引来大潮：${lack}。` : ''}`;
     const tick = (ok) => (ok ? icon('check', 'xs') : '');
     const goalLine = goal && !goal.day1
-      ? `<p class="rule goal">${icon('tide_spring', 'xs')}引来下一位大妖：${icon('favor', 'xs')}好感 <b>${st.favor} / ${goal.favor}</b>${tick(goal.favorOk)}　${icon('atmos', 'xs')}氛围 <b>${Math.round(goal.haveAtmos * 10) / 10} / ${goal.atmos}</b>${tick(goal.atmosOk)}</p>`
+      ? `<p class="rule goal">${icon('tide_spring', 'xs')}引来大潮和下一位大妖：${icon('favor', 'xs')}好感 <b>${st.favor} / ${goal.favor}</b>${tick(goal.favorOk)}　${icon('atmos', 'xs')}氛围 <b>${Math.round(goal.haveAtmos * 10) / 10} / ${goal.atmos}</b>${tick(goal.atmosOk)}</p>`
       : '';
     let nightLine = '灯塔整夜亮着，海面很安静。';
     if (result.mode === 'raid') nightLine = `你提着灯守了一夜，赶跑了 ${result.defeated}/${result.total} 只${RAIDERS}。`;
@@ -518,8 +531,12 @@ class Game {
       this.waterAnim = null;
       this.ui._tideDir = 0;
       st.favorYesterday = st.log.favor;
+      // The tide answers to the island: a spring tide the morning after it has been earned, a neap tide otherwise.
+      st.spring = this.springTomorrow();
+      // Guests who want the new dishes only come once last evening's ebb has brought the makings ashore.
+      st.menuLv = Math.min(st.lhLevel, Math.max(st.menuLv || 1, st.stockLv || 1));
       st.day += 1;
-      this.waterLevel = this.dawnLevel(st.day);
+      this.waterLevel = this.dawnLevel();
       st.log = { favor: 0, served: 0, lost: [] };
       st.phase = 'day';
       // Felled trees grow back overnight.
@@ -877,7 +894,8 @@ class Game {
         const lines = [
           { name: '炭炭', text: '妖怪的伟力，很神奇吧～' },
           { name: '', text: `灯塔升到了 Lv${to}「${next.name}」。灯光比以前照得更远了。` },
-          { name: '炭炭', text: `${next.unlock} 从下一次退潮开始，沙滩上会出现以前见不到的东西！` },
+          { name: '炭炭', text: next.unlock },
+          { name: '炭炭', text: `别急，新客人不会今天就来——${next.foods}得先被潮水送上岸。下一次傍晚退潮沙滩上就有，等你捡到了材料，想吃新菜的客人第二天才会循着光过来。` },
         ];
         if (to === 3) {
           st.flags.finished = true;
@@ -1236,7 +1254,7 @@ class Game {
     // The wet line follows the water up instantly and dries back down slowly.
     this.wetLevel = Math.max(this.waterLevel, (this.wetLevel ?? this.waterLevel) - rawDt * 0.03);
     this.world.terrain.userData.wet.value = this.wetLevel;
-    const spring = this.mode !== 'title' && isBigTideDay(st.day);
+    const spring = this.mode !== 'title' && !!st.spring;
     this.wave = damp(this.wave ?? 1, spring ? TIDES.spring.wave : 1, 0.6, rawDt);
     this.world.water.uniforms.uWave.value = this.wave;
     const sky = this.world.sky.uniforms;
@@ -1352,6 +1370,7 @@ class Game {
     this.merchant.update(dt);
     this.robot.update(dt);
     this.chef.update(dt);
+    this.checkGoal();
     this.build.update(dt, this.t);
     this.tutorial.update(dt);
     this.construct.update(dt, this.t);

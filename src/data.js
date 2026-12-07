@@ -29,10 +29,11 @@ export const STARTER = { wood: 44, iron: 5, copper: 2, stone: 6, fish: 4, kelp: 
 // How much atmosphere the stove spirit asks for before it lets the first guest in.
 export const DAY1_ATMOS = 5;
 
-// A big yokai only comes ashore on a spring tide if the island looks worth the trip: enough favour
-// earned in total, and a hall dressed well enough. The first one (the whale) comes for old times' sake;
-// every one after that sets the bar for the next. `favorStep` is roughly one good day of small guests.
-export const GOAL = { favorStep: [70, 120, 170], atmos: [8, 12, 16, 20], latest: 105 };
+// The spring tide is not on a calendar: it comes the morning after the island has earned it, and brings
+// a big yokai with it. Until then every day is a neap tide. The first one (the whale, day 2) comes for old
+// times' sake; every big guest after that sets the bar for the next. The favour asked is small (well under
+// a day of small guests); the atmosphere is the real ask, so that the keeper has to dress the deck.
+export const GOAL = { favorStep: [40, 90, 140], atmos: [12, 15, 18, 20] };
 export function nextGoal(favor, served) {
   const i = Math.max(0, served - 1);
   const step = GOAL.favorStep[Math.min(i, GOAL.favorStep.length - 1)];
@@ -71,9 +72,13 @@ export const TIDE = {
   quality: { normal: [0.17, 0.04], big: [0.3, 0.1] },
   giftChance: 0.4,
   stolenReturnChance: 0.35,
-  // The tide is still on its way in when the hall opens: a small batch lies on the sand until noon.
-  morningCount: 8,
-  morningPerLevel: 1,
+  // The tide is still on its way in when the hall opens: a batch lies on the sand until noon, mostly
+  // things to cook with, so that a keeper who is short can top up before the guests' patience runs out.
+  morningCount: 15,
+  morningPerLevel: 2,
+  morningFood: 2.4, // how much likelier a find is to be an ingredient in the morning
+  // The first ebb after the lighthouse has been raised always leaves this many of each new ingredient.
+  firstStock: 4,
   morningRise: 0.45, // share of the day phase the water takes to reach its high mark
   morningLevel: { neap: -0.6, spring: -1.0 },
 };
@@ -135,16 +140,17 @@ export const TOKENS = {
   dragonTear: { name: '龙泪珠', desc: '龙之子的信物。可以让灯塔升到第 3 级。' },
 };
 
+// In the order the special guests hand them out: the two robots first.
 export const TREASURES = {
   bell: { name: '醒神铃', hint: '据说做机器的工坊很想要它：摇一摇，整夜都不困。', trade: 'robot', icon: '铃' },
+  conch: { name: '潮音螺', hint: '据说做机器的工坊也想要它：贴在耳边，能听见客人心里想吃什么。', trade: 'chef', icon: '螺' },
   pearl: { name: '忆往珠', hint: '据说开馆子的老厨子很想要它：能尝到过去的味道。', trade: 'pot', icon: '珠' },
   mirage: { name: '蜃气贝', hint: '据说跑船的渔队很想要它：能看见海里藏着什么。', trade: 'net', icon: '贝' },
-  conch: { name: '潮音螺', hint: '据说做机器的工坊也想要它：贴在耳边，能听见客人心里想吃什么。', trade: 'chef', icon: '螺' },
 };
 
 export const TOOLS = {
   robot: { name: '赶海机器人', from: '机械工坊', desc: '退潮时自己去沙滩捡东西。背篓很小，装满就得送回木台西边的货箱，再回去捡。' },
-  chef: { name: '掌勺机器人', from: '机械工坊', desc: '看得懂客人想吃什么：有灶台就上灶台做，没有就找炭炭做，做好了自己端上桌。' },
+  chef: { name: '掌勺机器人', from: '机械工坊', desc: '看得懂客人想吃什么：有灶台就上灶台做，没有就找炭炭做，做好了自己端上桌。刚出厂手脚慢。' },
   pot: { name: '名厨铜锅', from: '老厨子', desc: '做菜速度翻倍（炭炭和灶台都算）。' },
   net: { name: '大渔网', from: '渔队', desc: '每次潮水带来的东西多 40%。' },
   bell: { name: '驱妖铃', from: '行商', desc: '守夜时挥灯的范围更大、威力翻倍。' },
@@ -158,15 +164,26 @@ export const ROBOT = {
 };
 export const robotCarry = (lv) => ROBOT.carry[Math.min(ROBOT.carry.length, Math.max(1, lv || 1)) - 1];
 
-export const CHEF = { speed: 3.1 };
+// The cook starts out as a slow apprentice; the merchant fits it up a grade at a time.
+// `speed` is how fast it walks, `cook` multiplies the time a dish takes on its own range.
+export const CHEF = {
+  speed: [2.2, 3.0, 3.8],
+  cook: [1.6, 1.0, 0.65],
+  grades: ['学徒', '熟手', '主厨'],
+  upgrades: [{ cost: 45, name: '快火灶芯' }, { cost: 100, name: '主厨机芯' }],
+};
+const grade = (lv, n) => Math.min(n, Math.max(1, lv || 1)) - 1;
+export const chefSpeed = (lv) => CHEF.speed[grade(lv, CHEF.speed.length)];
+export const chefCook = (lv) => CHEF.cook[grade(lv, CHEF.cook.length)];
 
 export const MERCHANT_GOODS = [
   { id: 'oil', name: '灯油桶', desc: '灯油 +4', cost: 8 },
   { id: 'wood', name: '木料一捆', desc: '漂流木 ×3', cost: 6 },
   { id: 'iron', name: '铁件一捆', desc: '沉船铁件 ×2', cost: 9 },
   { id: 'bell', name: '驱妖铃', desc: TOOLS.bell.desc, cost: 30, once: true },
-  // Priced and described by the robot's current level (see ROBOT.upgrades).
-  { id: 'robotUp', name: '背篓改装', desc: '', cost: 0 },
+  // Priced and described by the robots' current levels (see ROBOT.upgrades, CHEF.upgrades).
+  { id: 'robotUp', name: '背篓改装', desc: '', cost: 0, workshop: true },
+  { id: 'chefUp', name: '掌勺改装', desc: '', cost: 0, workshop: true },
 ];
 
 export const LIGHTHOUSE = {
@@ -175,11 +192,13 @@ export const LIGHTHOUSE = {
     name: '重燃', cap: 14, need: 5,
     cost: { wood: 6, iron: 2, token: 'whaleScale' },
     unlock: '潮水开始带来红虾和海葡萄；解锁天妇罗和鱼饭；章鱼小僧、灯笼鱼会循光而来。',
+    foods: '红虾和海葡萄',
   },
   3: {
     name: '明灯', cap: 18, need: 7,
     cost: { wood: 10, iron: 5, token: 'dragonTear' },
     unlock: '潮水开始带来星螺和月光鱼；解锁星螺烧和茶泡饭；海兔仙会循光而来。',
+    foods: '星螺和月光鱼',
   },
 };
 
@@ -231,5 +250,5 @@ export const NIGHT = {
 };
 export const RAIDERS = '虾兵蟹将';
 
-export const isBigTideDay = (day) => day % 3 === 2;
+// The merchant keeps a calendar; the spring tide does not (see GOAL, and `spring` in the save).
 export const isMerchantDay = (day) => day % 3 === 0;

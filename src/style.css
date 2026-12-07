@@ -378,7 +378,7 @@ button:not(.primary) kbd { background: rgba(60, 40, 20, 0.08); border-color: rgb
   background: rgba(252, 247, 236, 0.95); animation: panelIn 0.3s cubic-bezier(0.2, 0.9, 0.2, 1);
 }
 .panel.p-stove { width: min(680px, 94vw); }
-.panel.p-merchant { max-height: min(94vh, 940px); }
+.panel.p-merchant { max-height: min(95vh, 1010px); }
 .panel::-webkit-scrollbar { width: 6px; }
 .panel::-webkit-scrollbar-thumb { background: var(--line); border-radius: 3px; }
 @keyframes panelIn { from { opacity: 0; transform: translateY(18px) scale(0.97); } to { opacity: 1; transform: none; } }
@@ -603,13 +603,17 @@ button:not(.primary) kbd { background: rgba(60, 40, 20, 0.08); border-color: rgb
 .tr-arrow .ic { width: 20px; height: 20px; opacity: 0.55; }
 .tr-body { flex: 1; min-width: 0; margin-left: 4px; }
 .tr-body .src { font-size: 11px; color: var(--ink3); margin-top: 2px; }
-.trade.upg { margin-top: 0; }
-.trade.upg .tr-body { flex: 1; min-width: 0; }
-.trade.upg .need b { color: var(--red); }
-.trade.upg.locked .tile .ic svg { filter: grayscale(1) opacity(0.4); }
-.trade .sizes { display: flex; align-items: center; gap: 5px; }
-.trade .sizes i { font-style: normal; display: inline-flex; align-items: center; justify-content: center; width: 20px; height: 20px; border-radius: 6px; font-size: 12px; font-weight: 700; color: var(--ink3); background: rgba(120, 100, 80, 0.12); }
-.trade .sizes i.on { color: #fff; background: #e9813f; }
+.upgs { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-bottom: 8px; }
+.upg { display: grid; grid-template-columns: auto 1fr; align-items: center; gap: 8px; padding: 10px; border-radius: 16px; background: rgba(255, 255, 255, 0.6); box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.8); }
+.upg .tr-body { min-width: 0; margin-left: 0; }
+.upg .need { font-size: 11.5px; min-height: 30px; }
+.upg .need b { color: var(--red); }
+.upg.locked .tile .ic svg { filter: grayscale(1) opacity(0.4); }
+.upg button { grid-column: 1 / -1; justify-content: center; }
+.upg .sizes { display: flex; align-items: center; gap: 5px; margin-top: 4px; }
+.upg .sizes i { font-style: normal; display: inline-flex; align-items: center; justify-content: center; min-width: 20px; height: 20px; padding: 0 4px; box-sizing: border-box; border-radius: 6px; font-size: 12px; font-weight: 700; color: var(--ink3); background: rgba(120, 100, 80, 0.12); }
+.upg .sizes.wide i { font-size: 11px; padding: 0 6px; }
+.upg .sizes i.on { color: #fff; background: #e9813f; }
 .ggrid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; }
 .good { display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 10px 6px; border-radius: 16px; background: rgba(255, 255, 255, 0.6); text-align: center; box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.8); }
 .good .name { font-size: 13px; }

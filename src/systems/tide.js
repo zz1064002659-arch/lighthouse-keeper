@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { ITEMS, TIDE, TIDE_WEIGHTS, QUALITY, isBigTideDay, BUILDINGS, favorBonus } from '../data.js';
+import { ITEMS, TIDE, TIDE_WEIGHTS, QUALITY, BUILDINGS, favorBonus } from '../data.js';
 import { beachPoint, heightAt, WRECK_POS } from '../world/terrain.js';
 import { makeTideItem } from '../models/items.js';
 import { pickWeighted, rand, pick } from '../util.js';
@@ -47,12 +47,14 @@ export class TideSystem {
     const g = this.game;
     const st = g.state;
     this.clear();
-    const big = isBigTideDay(st.day);
-    const high = g.tideLevels(st.day).high;
+    const big = !!st.spring;
+    const high = g.tideLevels().high;
     const low = TIDE.morningLevel[big ? 'spring' : 'neap'] + 0.12;
     let count = TIDE.morningCount + (st.lhLevel - 1) * TIDE.morningPerLevel;
     if (st.tools.net) count = Math.round(count * TIDE.netMult);
-    const weights = TIDE_WEIGHTS[st.lhLevel];
+    // Mostly ingredients: this is the batch that saves a keeper who opens the doors with an empty larder.
+    const weights = { ...TIDE_WEIGHTS[st.lhLevel] };
+    for (const id in weights) if (ITEMS[id].kind === 'food') weights[id] *= TIDE.morningFood;
     for (let i = 0; i < count; i++) {
       this.placeAt('item', pickWeighted(weights), this.rollQuality(false), beachPoint(rand(0, Math.PI * 2), Math.random(), low, high));
     }
@@ -63,8 +65,8 @@ export class TideSystem {
     const g = this.game;
     const st = g.state;
     this.clear();
-    const big = isBigTideDay(st.day);
-    this.low = g.tideLevels(st.day).low;
+    const big = !!st.spring;
+    this.low = g.tideLevels().low;
     let count = TIDE.baseCount + (st.lhLevel - 1) * TIDE.perLevel;
     if (big) count *= TIDE.bigTideMult;
     if (st.tools.net) count *= TIDE.netMult;
@@ -91,6 +93,17 @@ export class TideSystem {
       const guaranteed = ['wood', 'wood', 'wood', 'fish', 'fish', 'fish', 'kelp', 'kelp', 'clam', 'clam', 'algae', 'wood', 'iron', 'algae'];
       guaranteed.forEach((id, i) => this.place('item', id, i === 4 ? 1 : 0, base + (i - 7) * 0.07, 0.12 + (i % 3) * 0.3));
     }
+    if (st.lhLevel > (st.stockLv || 1)) {
+      // The first ebb under a brighter lamp: enough of each new ingredient, close in, for tomorrow's new guests.
+      const fresh = Object.keys(ITEMS).filter((k) => ITEMS[k].kind === 'food' && ITEMS[k].lv > (st.stockLv || 1) && ITEMS[k].lv <= st.lhLevel);
+      const base = Math.atan2(8.5, 2);
+      let n = 0;
+      for (const id of fresh) {
+        for (let i = 0; i < TIDE.firstStock; i++, n++) this.place('item', id, i === 0 ? 1 : 0, base + (n - fresh.length * TIDE.firstStock * 0.5) * 0.09, 0.1 + (n % 3) * 0.22);
+      }
+    }
+    // Guests ask for dishes of this level from tomorrow (see `menuLv`).
+    st.stockLv = st.lhLevel;
     for (const gift of st.gifts) this.place('gift', gift.itemId, 0, rand(0, Math.PI * 2), rand(0, 0.5), gift);
     st.gifts = [];
     const keep = [];

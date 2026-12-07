@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { makeRobotModel } from '../models/characters.js';
 import { makeDish } from '../models/items.js';
 import { DECK, SHOP_POS } from '../world/terrain.js';
-import { CHEF, RECIPES, QUALITY } from '../data.js';
+import { RECIPES, QUALITY, chefSpeed, chefCook } from '../data.js';
 import { addDish, canAfford, dishCount, takeDish } from '../state.js';
 import { angleDamp, clamp } from '../util.js';
 import { icon } from '../ui/icons.js';
@@ -130,7 +130,7 @@ export class Chef {
     const d = new THREE.Vector3(dest.x - this.pos.x, 0, dest.z - this.pos.z);
     const dist = d.length();
     if (dist <= stopAt) return dist;
-    const step = Math.min(dist - stopAt + 0.02, CHEF.speed * dt);
+    const step = Math.min(dist - stopAt + 0.02, chefSpeed(g.state.chefLv) * dt);
     this.pos.addScaledVector(d.multiplyScalar(1 / dist), step);
     slideOff(this.pos, dest, g.build.obstacles(), step, 0.34);
     this.pos.copy(this.onDeck(this.pos));
@@ -220,7 +220,7 @@ export class Chef {
         }
         j.q = q;
         j.t = 0;
-        j.dur = r.time * (st.tools.pot ? 0.5 : 1);
+        j.dur = r.time * (st.tools.pot ? 0.5 : 1) * chefCook(st.chefLv);
         j.puff = 0;
         this.state = 'cook';
         g.audio.play('cookStart');

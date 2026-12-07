@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { makeBoat, makeHumanModel } from '../models/characters.js';
 import { DOCK, heightAt } from '../world/terrain.js';
-import { TREASURES, TOOLS, MERCHANT_GOODS, ROBOT, robotCarry } from '../data.js';
+import { TREASURES, TOOLS, MERCHANT_GOODS, ROBOT, CHEF, robotCarry } from '../data.js';
 import { addItem } from '../state.js';
 import { damp } from '../util.js';
 
@@ -81,6 +81,7 @@ export class Merchant {
         g.ui.dialog([
           { name: '行商', text: '工坊新出的掌勺机器人。客人想吃什么它看一眼就懂，食材够就自己开火，做好了自己端上桌。' },
           { name: '行商', text: '没灶的时候它会去找你那位炉灵搭伙。要是在木台上给它砌一座「灶台」，它就自己掌勺，两口锅一起开，快得多。' },
+          { name: '行商', text: '刚出厂的还是个学徒，走得慢、火也小。灵贝攒够了来找我改装，熟手、主厨，一级一级往上换。' },
         ]);
       }
     }
@@ -95,6 +96,7 @@ export class Merchant {
     if (!good) return;
     if (good.once && st.tools[good.id]) return;
     if (id === 'robotUp') return this.upgradeRobot();
+    if (id === 'chefUp') return this.upgradeChef();
     if (st.coins < good.cost) {
       g.audio.play('error');
       return g.ui.toast('灵贝不够');
@@ -124,6 +126,24 @@ export class Merchant {
     st.robotLv = lv + 1;
     g.audio.play('upgrade');
     g.ui.banner(`赶海机器人换上了「${up.name}」`, 'gift', `一趟能带回 ${robotCarry(st.robotLv)} 件东西了`);
+    g.markDirty();
+  }
+
+  // A better core for the cook: quicker on its feet and at the range, one grade per purchase.
+  upgradeChef() {
+    const g = this.game;
+    const st = g.state;
+    const lv = st.chefLv || 1;
+    const up = CHEF.upgrades[lv - 1];
+    if (!st.tools.chef || !up) return;
+    if (st.coins < up.cost) {
+      g.audio.play('error');
+      return g.ui.toast('灵贝不够');
+    }
+    st.coins -= up.cost;
+    st.chefLv = lv + 1;
+    g.audio.play('upgrade');
+    g.ui.banner(`掌勺机器人换上了「${up.name}」`, 'gift', `升为${CHEF.grades[st.chefLv - 1]}：走得更快，灶台上出菜也更快`);
     g.markDirty();
   }
 
