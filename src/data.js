@@ -238,7 +238,30 @@ export const RESTAURANT = {
   atmosTipBonus: 0.03,
   atmosCap: 20,
   specialChance: 0.4,
+  // How keen guests are on a dish made of something new, by the number of days since its last
+  // ingredient was first found (the day of the find, the day after, the one after that); 1 from then on.
+  // The larder of a new ingredient is thin at first.
+  newDishEase: [0.3, 0.3, 0.55],
+  // While a dish is still new, it is next to never ordered when the kitchen could not make it right now.
+  newDishShort: 0.05,
 };
+
+// How keen guests are on a dish today. Nobody asks for one before every ingredient in it has been in the
+// keeper's bag at least once (`found`: the day of each first find); the first tier is known from the start.
+export function demand(st, id) {
+  const r = RECIPES[id];
+  if (!r) return 0;
+  if (r.lv <= 1) return 1;
+  let since = -Infinity;
+  for (const k in r.need) {
+    if (ITEMS[k].lv <= 1) continue;
+    const day = st.found[k];
+    if (day === undefined) return 0;
+    since = Math.max(since, day);
+  }
+  const ease = RESTAURANT.newDishEase[Math.max(0, st.day - since)];
+  return ease === undefined ? 1 : ease;
+}
 
 export const NIGHT = {
   raidDuration: 55,

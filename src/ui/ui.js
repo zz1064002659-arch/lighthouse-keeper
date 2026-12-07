@@ -76,7 +76,7 @@ export class UI {
             </div>
           </div>
           <div class="ctrls interactive">
-            <button data-act="speed" data-arg="1">1×</button><button data-act="speed" data-arg="2">2×</button><button data-act="speed" data-arg="3">3×</button>
+            <button data-act="speed" data-arg="1">1×</button><button data-act="speed" data-arg="2">2×</button>
             <button data-act="mute" id="h-mute">声音 开</button>
           </div>
           <div class="guide" id="h-guide">

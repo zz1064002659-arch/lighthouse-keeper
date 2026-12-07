@@ -1,3 +1,5 @@
+import { ITEMS } from './data.js';
+
 const SAVE_KEY = 'lighthouse-keeper-save-v2';
 
 export function newState() {
@@ -26,9 +28,11 @@ export function newState() {
     // Null until the first one has been served; `due` latches the moment both figures are reached.
     goal: null,
     bigServed: 0,
-    // Which guests come and what they order lags the lighthouse: `stockLv` is the level of the last evening
-    // ebb, `menuLv` follows it the next morning, so nobody asks for a dish before its ingredients have washed up.
-    menuLv: 1,
+    // The day each thing first came into the bag. Guests only ask for a dish once every one of its
+    // ingredients has been found, and go easy on it for the first days after (see `demand` in data.js).
+    found: {},
+    // The lighthouse level of the last evening ebb: the first ebb under a brighter lamp leaves a
+    // starter stock of the new ingredients (see Tide.spawnEbb).
     stockLv: 1,
     buildings: [],
     gifts: [],
@@ -51,6 +55,7 @@ export function itemCount(st, id) {
 
 export function addItem(st, id, q = 0, n = 1) {
   (st.items[id] ||= triple())[q] += n;
+  if (st.found && st.found[id] === undefined) st.found[id] = st.day;
 }
 
 export function takeItem(st, id, n, prefer = 'high') {
@@ -124,7 +129,12 @@ export function load() {
     const st = JSON.parse(raw);
     // Saves from before the tide followed the goal: keep the day they were on as it was.
     if (st.spring === undefined) st.spring = st.day % 3 === 2;
-    if (st.menuLv === undefined) st.menuLv = st.stockLv = st.lhLevel || 1;
+    if (st.stockLv === undefined) st.stockLv = st.lhLevel || 1;
+    // Saves from before finds were dated: whatever guests were already asking for, or is in the bag, is old news.
+    if (!st.found) {
+      st.found = {};
+      for (const id in ITEMS) if (ITEMS[id].lv <= (st.menuLv || 1) || itemCount(st, id) > 0) st.found[id] = -99;
+    }
     const base = newState();
     return { ...base, ...st, flags: { ...base.flags, ...st.flags }, tools: { ...base.tools, ...st.tools } };
   } catch (e) {

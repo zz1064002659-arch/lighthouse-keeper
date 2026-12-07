@@ -547,8 +547,6 @@ class Game {
       st.favorYesterday = st.log.favor;
       // The tide answers to the island: a spring tide the morning after it has been earned, a neap tide otherwise.
       st.spring = this.springTomorrow();
-      // Guests who want the new dishes only come once last evening's ebb has brought the makings ashore.
-      st.menuLv = Math.min(st.lhLevel, Math.max(st.menuLv || 1, st.stockLv || 1));
       st.day += 1;
       this.waterLevel = this.dawnLevel();
       st.log = { favor: 0, served: 0, lost: [] };

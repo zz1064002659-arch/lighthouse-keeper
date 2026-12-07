@@ -102,7 +102,7 @@ export class TideSystem {
         for (let i = 0; i < TIDE.firstStock; i++, n++) this.place('item', id, i === 0 ? 1 : 0, base + (n - fresh.length * TIDE.firstStock * 0.5) * 0.09, 0.1 + (n % 3) * 0.22);
       }
     }
-    // Guests ask for dishes of this level from tomorrow (see `menuLv`).
+    // Guests ask for the new dishes once the keeper has picked the makings up (see `demand` in data.js).
     st.stockLv = st.lhLevel;
     for (const gift of st.gifts) this.place('gift', gift.itemId, 0, rand(0, Math.PI * 2), rand(0, 0.5), gift);
     st.gifts = [];

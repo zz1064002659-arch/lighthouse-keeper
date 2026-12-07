@@ -448,8 +448,14 @@ export class Tutorial {
       return { who: 'spirit', text: `灯油不够！今晚还差 ${Math.max(0, lh.need - st.oil)}。` };
     }
     if (next && st.tokens[next.cost.token] && canAfford(st, next.cost)) return { who: 'spirit', voiced: true, text: '材料齐啦！快去灯塔，把它升上去！', target: door };
+    // What the brighter lamp brings ashore and the keeper has yet to pick up: no guest asks for it until then.
+    const fresh = Object.keys(ITEMS)
+      .filter((k) => ITEMS[k].kind === 'food' && ITEMS[k].lv > 1 && ITEMS[k].lv <= st.lhLevel && st.found[k] === undefined)
+      .map((k) => ITEMS[k].name)
+      .join('和');
     if (st.phase === 'ebb') {
       if (st.oil < lh.need) return { who: 'spirit', voiced: true, text: `今晚的灯油还差 ${lh.need - st.oil}！把木头或萤藻拿去灯塔添上，不然${RAIDERS}要摸上岸了。`, target: door };
+      if (fresh) return { who: 'spirit', text: `退潮啦！灯塔亮了，潮水会送来${fresh}。捡到了，想吃新菜的客人才会上门。` };
       return { who: 'spirit', text: '退潮啦，天黑前把沙滩上的东西捡回来。' };
     }
     const big = g.restaurant.guests.find((x) => x.big && x.state !== 'leave');
@@ -461,6 +467,7 @@ export class Tutorial {
     if (g.merchant.present) return { who: 'spirit', text: '人类的商船靠岸了，行商在码头尽头等着呢。' };
     if (isMerchantDay(st.day) && g.merchantAt > 0) return { who: 'spirit', text: '听说今天会有人类的商船经过。' };
     if (g.morning && g.tide.remaining() > 0) return { who: 'spirit', text: '潮水还没涨满，沙滩上还留着些东西。趁水漫上来之前去捡！' };
+    if (fresh) return { who: 'spirit', text: `${fresh}还没捡到过。等退潮去沙滩上找找——捡到了，想吃新菜的客人才会上门。` };
     if (!g.restaurant.guests.length && itemCount(st, 'wood') < 4) return { who: 'spirit', text: '木头不多了。走到树跟前按空格，可以砍树。' };
     if (lack) return { who: 'spirit', text: `想引来大潮和下一位大妖：${lack}。${this.lackTip()}够了，第二天就是大潮。` };
     if (!st.spring && g.springTomorrow()) return { who: 'spirit', text: '好感和氛围都够啦！明天一早就是大潮，备好食材等大妖上岛。' };

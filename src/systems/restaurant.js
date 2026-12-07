@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { YOKAI, RECIPES, QUALITY, RESTAURANT, NORMAL_POOL, TREASURES, TOKENS, TIDE, nextGoal, isMerchantDay } from '../data.js';
+import { YOKAI, RECIPES, QUALITY, RESTAURANT, NORMAL_POOL, TREASURES, TOKENS, TIDE, nextGoal, isMerchantDay, demand } from '../data.js';
 import { makeYokai } from '../models/yokai.js';
 import { makeDish } from '../models/items.js';
 import { DECK, groundAt } from '../world/terrain.js';
@@ -7,6 +7,19 @@ import { damp, rand, pick, angleDamp } from '../util.js';
 import { takeDish, dishCount } from '../state.js';
 import { makeGift } from './tide.js';
 import { icon } from '../ui/icons.js';
+
+// How keen guests are on a dish the lamp is bright enough for; 0 while an ingredient is still to be found.
+const keen = (st, id) => (RECIPES[id].lv <= st.lhLevel ? demand(st, id) : 0);
+
+function pickBy(list, weight) {
+  const w = list.map(weight);
+  let r = Math.random() * w.reduce((a, b) => a + b, 0);
+  for (let i = 0; i < list.length; i++) {
+    r -= w[i];
+    if (r <= 0) return list[i];
+  }
+  return list[list.length - 1];
+}
 
 // A treasure the keeper neither holds nor has already traded for its tool.
 const owed = (st, k) => !st.tools[TREASURES[k].trade] && !st.treasures[k];
@@ -49,11 +62,14 @@ class Guest {
     this.leaveDir = new THREE.Vector3(Math.cos(a), 0, Math.sin(a));
   }
 
-  // Only dishes whose ingredients have already washed ashore (see `menuLv`).
+  // Only dishes whose ingredients the keeper has already found (see `demand`). While a dish is still new
+  // and the kitchen could not make it this minute, the guest would rather have something else.
   pickOrder() {
-    const lv = this.game.state.menuLv || 1;
-    const opts = this.def.orders.filter((r) => RECIPES[r].lv <= lv);
-    return pick(opts.length ? opts : ['skewer']);
+    const g = this.game;
+    const st = g.state;
+    const opts = this.def.orders.filter((r) => keen(st, r) > 0);
+    if (!opts.length) return 'skewer';
+    return pickBy(opts, (r) => (demand(st, r) < 1 && !g.canMake(r) ? RESTAURANT.newDishShort : 1));
   }
 
   get order() {
@@ -381,16 +397,32 @@ export class Restaurant {
     return gu;
   }
 
+  // How likely each kind of small guest is to be the next through the door. One that came for the dishes
+  // of a brighter lamp stays away until the keeper has found what they are made of, and comes seldom
+  // for the first days after: the larder of a new ingredient is thin. Somebody else comes instead, so
+  // the hall is as busy as ever.
+  guestWeight(id) {
+    const st = this.game.state;
+    const y = YOKAI[id];
+    if (y.lv <= 1) return 1;
+    if (y.lv > st.lhLevel) return 0;
+    const own = Math.max(0, ...y.orders.filter((r) => RECIPES[r].lv === y.lv).map((r) => keen(st, r)));
+    // Once its dishes are everyday fare, the newest kind of guest is the most frequent.
+    return own * (y.lv === st.lhLevel ? 1.6 : 1);
+  }
+
   pickNormal() {
-    const lv = this.game.state.menuLv || 1;
-    const pool = NORMAL_POOL.filter((id) => YOKAI[id].lv <= lv);
-    const w = pool.map((id) => (YOKAI[id].lv === lv ? 1.6 : 1));
-    let r = Math.random() * w.reduce((a, b) => a + b, 0);
-    for (let i = 0; i < pool.length; i++) {
-      r -= w[i];
-      if (r <= 0) return pool[i];
-    }
-    return pool[0];
+    const pool = NORMAL_POOL.filter((id) => this.guestWeight(id) > 0);
+    return pool.length ? pickBy(pool, (id) => this.guestWeight(id)) : NORMAL_POOL[0];
+  }
+
+  // The dragon only comes once everything it asks for can be cooked; until then the whale calls again.
+  pickBig() {
+    const st = this.game.state;
+    const ready = (id) => YOKAI[id].orders.every((r) => keen(st, r) > 0);
+    const dragon = st.lhLevel >= 2 && ready('dragon');
+    if (st.lhLevel === 1 || !dragon) return 'whale';
+    return st.lhLevel === 2 ? 'dragon' : pick(['whale', 'dragon']);
   }
 
   update(dt) {
@@ -424,9 +456,8 @@ export class Restaurant {
       }
       if (this.bigAt > 0 && this.dayT > this.bigAt) {
         this.bigAt = -1;
-        // Like the small guests, it only asks for what the tide has already brought (see `menuLv`).
-        const lv = g.state.menuLv || 1;
-        const type = lv === 1 ? 'whale' : lv === 2 ? 'dragon' : pick(['whale', 'dragon']);
+        // Like the small guests, it only asks for what the keeper has already found.
+        const type = this.pickBig();
         const first = g.tutorial.step === 'whale';
         this.spawn(type, first ? { patience: 9999, scripted: true, dist: 34 } : {});
         this.spawnT = 2.5;
