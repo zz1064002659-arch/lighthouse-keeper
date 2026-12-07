@@ -25,6 +25,9 @@ const parsed = KEYS.map((k) => {
 
 const EXPOSURE = 1.0;
 const WHITE = new THREE.Color('#ffffff');
+const CLOUD_MOONLIT = new THREE.Color('#5a6aa4');
+const CLOUD_NIGHT = new THREE.Color('#1a2250');
+const CLOUD_MOONRIM = new THREE.Color('#6f84c8');
 // Clear tropical shallows over the sand, a strong blue where the bottom drops away.
 const SHALLOW = new THREE.Color('#58e0cf');
 const DEEP = new THREE.Color('#2478c6');
@@ -91,7 +94,11 @@ export function createEnvironment(scene, renderer) {
       sky.uTop.value.copy(s.top);
       sky.uMid.value.copy(s.mid);
       sky.uHorizon.value.copy(s.hor).lerp(s.fog, 0.2);
-      sky.uCloud.value.copy(this.tint).lerp(WHITE, 0.55).multiplyScalar(1 - night * 0.8);
+      // The clouds take the light's colour on their bright side and the sky's own on their shadow side.
+      sky.uCloudLit.value.copy(this.tint).lerp(WHITE, 0.5).lerp(CLOUD_MOONLIT, night);
+      sky.uCloudShade.value.copy(s.mid).lerp(WHITE, 0.4).lerp(CLOUD_NIGHT, night);
+      sky.uRim.value.copy(s.sun).multiplyScalar(1 - night).lerp(CLOUD_MOONRIM, night);
+      sky.uLightDir.value.copy(lightDir);
       sky.uSunDir.value.copy(sunDir);
       sky.uSunColor.value.copy(s.sun).multiplyScalar(1 - night);
       sky.uMoonDir.value.copy(moonDir);

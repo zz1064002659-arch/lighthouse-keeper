@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { makeYokai } from './models/yokai.js';
 import { makeBoat, makePlayerModel, makeHumanModel, makeRaiderModel } from './models/characters.js';
 import { makeBuilding, makeDish, makeTideItem } from './models/items.js';
-import { smooth, lathe, clamp, lerp, smoothstep } from './util.js';
+import { smooth, lathe, clamp, lerp, smoothstep, angleDamp } from './util.js';
 import { groundAt, TIDE_HIGH, DOCK } from './world/terrain.js';
 
 // The opening: how the ring of lighthouses came to be (told on a small stage of its own), what the
@@ -22,7 +22,7 @@ const backOut = (k) => {
 };
 
 const SEA_FRAG = `
-uniform float uTime; uniform float uGlow; uniform float uRing; uniform float uR;
+uniform float uTime; uniform float uGlow; uniform float uRing; uniform float uR; uniform float uDread; uniform vec2 uDreadAt;
 varying vec2 vP;
 float hash(vec2 p){ return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
 float noise(vec2 p){
@@ -46,6 +46,11 @@ void main(){
   float dr = (r - uR) * 2.4;
   float line = exp(-dr * dr);
   col += vec3(1.0, 0.74, 0.36) * line * uRing * (0.42 + 0.16 * sin(ang * 24.0 - uTime * 2.0));
+  // Where something hateful is rising, the glow goes out of the water and a red light comes up in its place.
+  float dd = length(vP - uDreadAt);
+  float pool = uDread * smoothstep(15.0, 3.0, dd);
+  col = mix(col, vec3(0.012, 0.002, 0.02), pool * 0.88);
+  col += vec3(0.6, 0.05, 0.08) * pool * (0.1 + 0.5 * swirl * n);
   col = mix(col, vec3(0.0018, 0.003, 0.0144), smoothstep(50.0, 140.0, r));
   gl_FragColor = vec4(col, 1.0);
 }`;
@@ -73,7 +78,7 @@ function buildLegend() {
   scene.add(moon);
   const camera = new THREE.PerspectiveCamera(42, window.innerWidth / window.innerHeight, 0.1, 600);
 
-  const uniforms = { uTime: { value: 0 }, uGlow: { value: 0 }, uRing: { value: 0 }, uR: { value: RING } };
+  const uniforms = { uTime: { value: 0 }, uGlow: { value: 0 }, uRing: { value: 0 }, uR: { value: RING }, uDread: { value: 0 }, uDreadAt: { value: new THREE.Vector2() } };
   const sea = new THREE.Mesh(new THREE.CircleGeometry(170, 96), new THREE.ShaderMaterial({
     uniforms,
     vertexShader: 'varying vec2 vP; void main(){ vP = position.xy; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
@@ -196,7 +201,67 @@ function buildLegend() {
   ship.scale.setScalar(0.5);
   scene.add(ship);
 
-  return { scene, camera, uniforms, islands, yokai, ship };
+  // Two ships that never saw the lights: one gets seen home, the other does not come back.
+  const stray = makeBoat();
+  const doomed = makeBoat();
+  for (const s of [stray, doomed]) {
+    s.scale.setScalar(0.5);
+    s.visible = false;
+    scene.add(s);
+  }
+
+  // The one that hates ships: a sea-bonze, a black dome of a head as tall as a mast, two burning
+  // eyes, and arms that come up round a hull from below. Its front is +z.
+  const hide = new THREE.MeshStandardMaterial({ color: '#0b0f2c', roughness: 0.45, emissive: '#121a52', emissiveIntensity: 0.55 });
+  const umi = new THREE.Group();
+  const head = new THREE.Mesh(new THREE.SphereGeometry(4.2, 40, 28), hide);
+  head.scale.set(1, 1.12, 1);
+  umi.add(head);
+  const eyeMat = new THREE.MeshStandardMaterial({ color: '#ff5a3a', emissive: '#ff3a1c', emissiveIntensity: 0 });
+  const eyeGlows = [];
+  for (const sgn of [-1, 1]) {
+    const eye = new THREE.Mesh(new THREE.SphereGeometry(0.62, 20, 14), eyeMat);
+    eye.position.set(sgn * 1.45, 1.5, 3.6);
+    eye.scale.set(1, 0.48, 0.35);
+    eye.rotation.z = sgn * 0.4;
+    umi.add(eye);
+    const gl = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTex, color: '#ff4326', transparent: true, opacity: 0, depthWrite: false, blending: THREE.AdditiveBlending }));
+    gl.position.set(sgn * 1.5, 1.5, 4.0);
+    gl.scale.setScalar(2.6);
+    umi.add(gl);
+    eyeGlows.push(gl);
+  }
+  umi.visible = false;
+  scene.add(umi);
+  const armCurve = new THREE.CatmullRomCurve3([V(0, -2, 0), V(0.15, 1.2, 0), V(0.7, 3.1, 0), V(1.9, 4.2, 0), V(3.0, 3.9, 0), V(3.5, 3.0, 0)]);
+  const TS = 28;
+  const RS = 10;
+  const armGeo = new THREE.TubeGeometry(armCurve, TS, 1, RS, false);
+  const ap = armGeo.attributes.position;
+  for (let i = 0; i <= TS; i++) {
+    const c = armCurve.getPointAt(i / TS);
+    const r = lerp(0.6, 0.09, (i / TS) ** 0.8);
+    for (let j = 0; j <= RS; j++) {
+      const k = i * (RS + 1) + j;
+      ap.setXYZ(k, c.x + (ap.getX(k) - c.x) * r, c.y + (ap.getY(k) - c.y) * r, c.z + (ap.getZ(k) - c.z) * r);
+    }
+  }
+  armGeo.computeVertexNormals();
+  const arms = [];
+  for (let i = 0; i < 5; i++) {
+    const arm = new THREE.Mesh(armGeo, hide);
+    arm.visible = false;
+    scene.add(arm);
+    arms.push(arm);
+  }
+  // What is left on the surface afterwards.
+  const wreckRings = [0, 1].map(() => {
+    const r = new THREE.Mesh(rippleGeo, new THREE.MeshBasicMaterial({ color: '#bff6ee', transparent: true, opacity: 0, depthWrite: false, blending: THREE.AdditiveBlending }));
+    scene.add(r);
+    return r;
+  });
+
+  return { scene, camera, uniforms, islands, yokai, ship, stray, doomed, umi, eyeMat, eyeGlows, arms, wreckRings };
 }
 
 export class Intro {
@@ -267,6 +332,34 @@ export class Intro {
         },
       },
       {
+        // Seen from the seaward side: the lost ship with the glowing sea behind it, then the same ship
+        // coming back out between the lights with the white whale at its shoulder.
+        stage: 'legend', dur: 13.5, fov: 34, lines: ['可总有些运气不好的船，没看见灯光，一头闯了进来。', '运气好的，会遇上对人类友善的大妖——它护着船，一路把人送出这片海。'],
+        cam: (k) => {
+          const s = L.stray.position;
+          const d = V(Math.cos(this.strayA), 0, Math.sin(this.strayA));
+          const side = V(-d.z, 0, d.x);
+          const w = L.yokai[0].m.root.position;
+          return [
+            // Outside the ring throughout, on the line of the gap the ship will leave by.
+            d.clone().multiplyScalar(lerp(34, 46, ease(clamp((k - 0.5) / 0.5, 0, 1)))).addScaledVector(side, -7.5).setY(lerp(7.6, 5.0, ease(k))),
+            s.clone().lerp(w, 0.4 * ease(clamp(k / 0.4, 0, 1))).setY(1.3),
+          ];
+        },
+      },
+      {
+        // Low behind the other ship, so that what comes up out of the water comes up over it.
+        stage: 'legend', dur: 13.5, fov: 31, lines: ['运气不好的，碰上的是讨厌人类的那一些……', '船沉进了海底，再也没有回去。它们，也成了传说的一部分。'],
+        cam: (k) => {
+          const d = V(Math.cos(this.doomA), 0, Math.sin(this.doomA));
+          const side = V(-d.z, 0, d.x);
+          return [
+            d.clone().multiplyScalar(lerp(30, 27, ease(k))).addScaledVector(side, lerp(-2.4, -1.2, k)).setY(lerp(3.0, 5.0, ease(k))),
+            d.clone().multiplyScalar(7.5).setY(lerp(3.3, 1.0, smoothstep(0.55, 1, k))),
+          ];
+        },
+      },
+      {
         // Following the curious ones in from the open sea: under the torii, toward the lit tower.
         stage: 'trade', id: 'approach', dur: 7.6, lines: ['不过，灯光也引来了好奇的妖怪。对人类友善的它们，会主动游到灯塔下面来。'],
         cam: (k) => [seaway(lerp(34, 29.5, ease(k)), 0.9, lerp(2.3, 3.0, k)), V(-1.5, 5.0, 2)],
@@ -316,6 +409,8 @@ export class Intro {
     this.shots = shots;
     this.total = t;
     this.shipA = 0.262;
+    this.strayA = 3.403;
+    this.doomA = 2.356;
   }
 
   // A small market under the tower, as it was in the old days: two tables of cooked food, a table of
@@ -408,6 +503,8 @@ export class Intro {
     this.time = 0;
     this.stage = null;
     this.ending = 0;
+    this.beat = {};
+    this.whaleYaw = null;
     g.ui.cine(true);
     g.ui.setWaypoint(null);
     if (!this.fadeEl) {
@@ -510,6 +607,10 @@ export class Intro {
     else this.updateArrival(k, clock);
 
     const cam = shot.stage === 'legend' ? this.legend.camera : g.camera;
+    if (shot.stage === 'legend' && cam.fov !== (shot.fov ?? 42)) {
+      cam.fov = shot.fov ?? 42;
+      cam.updateProjectionMatrix();
+    }
     const [pos, look] = shot.cam(k, clock);
     if (this.kick > 0) {
       this.kick = Math.max(0, this.kick - dt);
@@ -681,13 +782,88 @@ export class Intro {
       is.lampMat.emissiveIntensity = on * 4.5;
       is.glow.material.opacity = on * 0.7;
       is.glow.scale.setScalar(0.5 + on * 2.3 + Math.sin(clock * 3 + i) * 0.15);
-      is.beamMat.uniforms.uOpacity.value = on * 0.34;
+      // (The beams are turned down for the last shot, which is looked at through them.)
+      is.beamMat.uniforms.uOpacity.value = on * 0.34 * (1 - 0.72 * clamp((T - S[7].start) / 1.5, 0, 1));
       is.beam.rotation.y = clock * 0.9 + i * 0.7;
     });
+    // The ship that strays in: it noses about, lost, until the white whale comes alongside; then it
+    // goes about and the two of them leave together between the lights.
+    const u6 = T - S[6].start;
+    const k6 = clamp(u6 / S[6].dur, 0, 1);
+    const d2 = V(Math.cos(this.strayA), 0, Math.sin(this.strayA));
+    const side2 = V(-d2.z, 0, d2.x);
+    const about = ease(clamp((k6 - 0.42) / 0.16, 0, 1));
+    const r2 = lerp(14, 11.5, ease(clamp(k6 / 0.42, 0, 1))) + ease(clamp((k6 - 0.5) / 0.5, 0, 1)) * 20;
+    // (On the way out the ship keeps to one side of the gap and the whale to the other.)
+    const strayAt = d2.clone().multiplyScalar(r2).addScaledVector(side2, Math.sin(u6 * 0.7) * 1.2 * (1 - about) - 2.0 * about);
+    L.stray.visible = u6 > -0.2 && T < S[7].start;
+    L.stray.position.copy(strayAt).setY(0.25 + Math.sin(clock * 1.4 + 1) * 0.08);
+    L.stray.rotation.y = Math.atan2(d2.z, -d2.x) + Math.sin(u6 * 0.9) * 0.7 * (1 - about) + about * Math.PI;
+    L.stray.rotation.z = Math.sin(clock * 1.2 + 2) * (0.05 + 0.05 * (1 - about));
+    const escort = ease(clamp((u6 - 2.4) / 4.4, 0, 1));
+
+    // The other one, and what it meets.
+    const u7 = T - S[7].start;
+    const d3 = V(Math.cos(this.doomA), 0, Math.sin(this.doomA));
+    const grip = ease(clamp((u7 - 4.8) / 1.8, 0, 1));
+    const sink = ease(clamp((u7 - 7.0) / 3.6, 0, 1));
+    const rock = grip * (1 - sink * 0.5);
+    const doomAt = d3.clone().multiplyScalar(lerp(17, 9.5, ease(clamp(u7 / 4.2, 0, 1))));
+    L.doomed.visible = u7 >= 0;
+    L.doomed.position.copy(doomAt).setY(0.25 + Math.sin(clock * 1.4) * 0.08 * (1 - sink) - sink * 2.45);
+    L.doomed.rotation.set(sink * 0.3 + Math.sin(clock * 5.1) * 0.05 * rock, Math.atan2(d3.z, -d3.x), Math.sin(clock * 1.2) * 0.04 + Math.sin(clock * 6.3) * 0.09 * rock + sink * 0.55);
+    const rise = ease(clamp((u7 - 2.2) / 3.2, 0, 1)) * (1 - ease(clamp((u7 - 10.0) / 2.6, 0, 1)));
+    L.umi.visible = u7 >= 0 && rise > 0.001;
+    L.umi.position.copy(d3).multiplyScalar(4.4).setY(-5.7 + rise * 6.7 + Math.sin(clock * 0.9) * 0.12);
+    L.umi.rotation.y = Math.atan2(d3.x, d3.z);
+    const glare = clamp((u7 - 4.3) / 0.6, 0, 1) * (1 - clamp((u7 - 11.0) / 1.2, 0, 1));
+    L.eyeMat.emissiveIntensity = glare * (2.3 + Math.sin(clock * 7) * 0.4);
+    for (const e of L.eyeGlows) e.material.opacity = glare * 0.4;
+    L.arms.forEach((arm, i) => {
+      const ph = (i / 5) * Math.PI * 2 + 0.5;
+      const up = ease(clamp((u7 - 4.8 - i * 0.22) / 1.3, 0, 1)) * (1 - ease(clamp((u7 - 8.4 - i * 0.1) / 2.4, 0, 1)));
+      arm.visible = u7 >= 0 && up > 0.001;
+      arm.position.set(doomAt.x + Math.cos(ph) * 2.9, -6.3 + up * 6.0, doomAt.z + Math.sin(ph) * 2.9);
+      // Its curl is its +x: turned in over the deck, and closing.
+      arm.rotation.set(0, Math.PI - ph, -0.1 - grip * 0.22 + Math.sin(clock * 2.3 + i * 1.7) * 0.1);
+    });
+    L.wreckRings.forEach((ring, i) => {
+      const ph = (Math.max(0, u7 - 7.2) * 0.35 + i * 0.5) % 1;
+      ring.position.set(doomAt.x, 0.05, doomAt.z);
+      ring.scale.setScalar(1.2 + ph * 5);
+      ring.material.opacity = u7 > 7.2 ? Math.sin(ph * Math.PI) * 0.45 : 0;
+    });
+    L.uniforms.uDread.value = u7 < 0 ? 0 : ease(clamp((u7 - 1.2) / 3, 0, 1)) * (1 - ease(clamp((u7 - 10.6) / 2.6, 0, 1)));
+    L.uniforms.uDreadAt.value.set(d3.x * 7, -d3.z * 7);
+    if (u7 >= 6.6 && !this.beat.seize) {
+      this.beat.seize = true;
+      this.kick = 0.4;
+      this.game.audio.play('hit');
+    }
+    // The little ones know better than to stay and watch.
+    const flee = u7 < 0 ? 0 : ease(clamp((u7 - 1.0) / 1.6, 0, 1));
+
     for (const y of L.yokai) {
       const a = y.ph + clock * y.sp;
-      y.m.root.position.set(Math.cos(a) * y.r, y.y + Math.sin(clock * 1.3 + y.ph) * 0.25, Math.sin(a) * y.r);
-      y.m.root.rotation.y = -a + (y.sp > 0 ? 0 : Math.PI);
+      const root = y.m.root;
+      const px = root.position.x;
+      const pz = root.position.z;
+      root.position.set(Math.cos(a) * y.r, y.y + Math.sin(clock * 1.3 + y.ph) * 0.25, Math.sin(a) * y.r);
+      root.rotation.y = -a + (y.sp > 0 ? 0 : Math.PI);
+      if (y.id === 'whale') {
+        if (escort > 0) {
+          // Off its round and over to the ship's shoulder; it faces the way it is swimming.
+          const at = strayAt.clone().addScaledVector(side2, 3.7).addScaledVector(d2, -0.8).setY(2.0 + Math.sin(clock * 1.3) * 0.2);
+          root.position.lerp(at, escort);
+          const dx = root.position.x - px;
+          const dz = root.position.z - pz;
+          if (this.whaleYaw === null) this.whaleYaw = root.rotation.y;
+          if (dx * dx + dz * dz > 1e-5 && dx * dx + dz * dz < 4) this.whaleYaw = angleDamp(this.whaleYaw, Math.atan2(dx, dz), 3.2, dt);
+          root.rotation.y = this.whaleYaw;
+        }
+      } else {
+        root.scale.setScalar(Math.max(0.001, y.s * (1 - flee)));
+      }
       y.m.update(clock + y.ph, { eating: false, moving: true });
     }
     // The ship that learns the rule: in toward the lights, then about and away.
@@ -709,7 +885,7 @@ export class Intro {
       lat = 4.4;
       turn = Math.PI;
     }
-    L.ship.visible = T > S[5].start - 0.5;
+    L.ship.visible = T > S[5].start - 0.5 && T < S[6].start;
     L.ship.position.copy(d).multiplyScalar(r).addScaledVector(side, lat).setY(0.25 + Math.sin(clock * 1.4) * 0.08);
     // Bow is +x in the model; start by pointing it at the centre.
     L.ship.rotation.y = Math.atan2(d.z, -d.x) + turn;

@@ -10,7 +10,7 @@ import { createTerrain, groundAt, TIDE_HIGH, TIDES, LIGHTHOUSE_POS, SHOP_POS, DE
 import { createWater } from './world/water.js';
 import { createSky } from './world/sky.js';
 import { createEnvironment } from './world/env.js';
-import { makeSpiritTown, makeClouds, makeFireflies, makeSeaLanterns } from './world/props.js';
+import { makeSpiritTown, makeFireflies, makeSeaLanterns } from './world/props.js';
 import { makeLighthouse, makeShop, makeDeck, makeDock } from './world/buildings.js';
 import { makeScenery } from './world/scenery.js';
 import { makeStash } from './world/stash.js';
@@ -143,7 +143,7 @@ class Game {
     scene.add(terrain);
     const water = createWater();
     scene.add(water.mesh);
-    const sky = createSky();
+    const sky = createSky(water);
     scene.add(sky.mesh);
     this.world = { terrain, water, sky };
     this.env = createEnvironment(scene, this.renderer);
@@ -160,7 +160,6 @@ class Game {
     this.world.scenery = makeScenery(scene, this.world.shop.wingRect);
     this.world.scenery.onFell = (tree, at) => this.onTreeFell(tree, at);
     this.world.town = makeSpiritTown(scene);
-    this.world.clouds = makeClouds(scene, this.world.water);
     this.world.fireflies = makeFireflies(scene);
     this.world.seaLanterns = makeSeaLanterns(scene);
     this.world.lighthouse.setLevel(1);
@@ -1262,7 +1261,7 @@ class Game {
     sky.uMoonDay.value = damp(sky.uMoonDay.value, spring ? 0.85 : 0, 1.5, rawDt);
     this.world.shop.update(this.t, night);
     this.world.town.update(night);
-    this.world.clouds.update(rawDt, night, this.env.tint);
+    this.world.sky.renderPano(this.renderer);
     this.world.fireflies.update(this.t, night);
     this.world.scenery.update(this.t, dt);
     this.world.seaLanterns.update(this.t, rawDt, night, this.waterLevel);
