@@ -144,7 +144,7 @@ export class Tutorial {
     g.ui.dialog([
       S('亮了亮了！你看——海那边的家伙们，肯定也看见了。'),
       S('灯一亮，妖怪们就知道这里又有人守着了，它们会来做客的。可你瞧瞧这岛上，光秃秃的，连个坐的地方都没有！'),
-      S('按 C 打开我，翻到「建造」那一页，把交界食堂盖起来。放心，力气活儿我来。'),
+      S('按 B 打开「建造」页，把交界食堂盖起来。放心，力气活儿我来。'),
     ], () => this.set('hall'));
   }
 
@@ -152,7 +152,7 @@ export class Tutorial {
     const g = this.game;
     g.ui.dialog([
       S('锵锵——！怎么样，这可是炉灵的看家本事～'),
-      S('不过食堂里还空着呢。再到「建造」页做两张食台，做好的东西会先放进你的背包。'),
+      S('不过食堂里还空着呢。再按 B 打开「建造」页，做两张食台，做好的东西会先放进你的背包。'),
     ], () => {
       this.set('craft');
       this.onCraft();
@@ -174,7 +174,7 @@ export class Tutorial {
       g.ui.dialog([
         S('像模像样了嘛！不过——光有桌子，可算不上馆子。'),
         S('妖怪们讲究着呢：馆子越好看，它们越爱来，吃完留下的好感也越多。这叫「氛围」。'),
-        S('再到「建造」页，做一段「朱漆栏杆」和一盆「花箱」。栏杆是装在格子的边线上的，不占地方，凑近哪条边，它就自己贴过去。'),
+        S('再按 B 到「建造」页，做一段「朱漆栏杆」和一盆「花箱」。栏杆是装在格子的边线上的，不占地方，凑近哪条边，它就自己贴过去。'),
         S('木头不够用的时候，岛上的树可以砍：走到树跟前按空格，砍倒了第二天还会再长出来。'),
       ]);
       return;
@@ -374,16 +374,16 @@ export class Tutorial {
       case 'repair':
         return { who: 'spirit', text: '灯塔的灯灭太久啦。去塔门口，按 E 把它修好！', target: door };
       case 'hall':
-        return { who: 'spirit', text: '按 C 打开我，在「建造」页把交界食堂盖起来！' };
+        return { who: 'spirit', text: '按 B 打开「建造」页，把交界食堂盖起来！' };
       case 'craft':
-        return { who: 'spirit', text: `在「建造」页做两张食台。（${Math.min(2, this.tablesOwned())}/2）` };
+        return { who: 'spirit', text: `按 B 打开「建造」页，做两张食台。（${Math.min(2, this.tablesOwned())}/2）` };
       case 'place':
         if (!g.build.mode) return { who: 'spirit', voiced: true, text: '做好啦！点一下背包里的食台，把它们摆到木台上。', tail: `（${this.tablesPlaced()}/2）` };
         return { who: 'spirit', text: `在木台的格子上点左键放下，R 可以转方向。（${this.tablesPlaced()}/2）` };
       case 'decor': {
         const made = DECOR.filter((t) => this.owned(t) >= 1).length;
         const put = DECOR.filter((t) => this.placed(t) >= 1).length;
-        if (made < DECOR.length) return { who: 'spirit', text: `在「建造」页做一段朱漆栏杆和一盆花箱。（${made}/2）` };
+        if (made < DECOR.length) return { who: 'spirit', text: `按 B 打开「建造」页，做一段朱漆栏杆和一盆花箱。（${made}/2）` };
         if (!g.build.mode) return { who: 'spirit', voiced: true, text: '做好啦！点背包里的栏杆和花箱，把它们摆上去。', tail: `（${put}/2）` };
         if (g.build.type === 'fence') return { who: 'spirit', text: `栏杆装在格子的边线上：鼠标凑近哪条边，它就贴到哪条边。（${put}/2）` };
         return { who: 'spirit', text: `在木台的格子上点左键放下。（${put}/2）` };
