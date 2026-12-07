@@ -8,7 +8,8 @@ import { takeDish, dishCount } from '../state.js';
 import { makeGift } from './tide.js';
 import { icon } from '../ui/icons.js';
 
-const BIG_SPOT = new THREE.Vector3(DECK.cx, DECK.h + 3.3, DECK.z0 + DECK.d + 2.2);
+// Where a big guest hovers: off the seaward edge of the deck, however large the deck has grown.
+const bigSpot = () => new THREE.Vector3(DECK.cx, DECK.h + 3.3, DECK.z0 + DECK.d + 2.2);
 
 class Guest {
   constructor(game, typeId, seat, opts = {}) {
@@ -26,7 +27,7 @@ class Guest {
     const far = opts.dist || 46;
     this.pos = new THREE.Vector3(Math.cos(a) * far, game.waterLevel + 1.6, Math.sin(a) * far);
     this.model.root.position.copy(this.pos);
-    this.target = this.big ? BIG_SPOT.clone() : seat.pos.clone().setY(seat.pos.y + 0.35 + this.model.hover);
+    this.target = this.big ? bigSpot() : seat.pos.clone().setY(seat.pos.y + 0.35 + this.model.hover);
     this.state = 'arrive';
     this.t = rand(0, 10);
     this.orders = opts.orders || (this.big ? [...this.def.orders] : [this.pickOrder()]);
@@ -55,7 +56,7 @@ class Guest {
   }
 
   interactPos() {
-    return this.big ? new THREE.Vector3(BIG_SPOT.x, DECK.h, BIG_SPOT.z - 0.8) : this.pos;
+    return this.big ? new THREE.Vector3(this.target.x, DECK.h, this.target.z - 0.8) : this.pos;
   }
 
   serve() {
@@ -79,7 +80,7 @@ class Guest {
     const g = this.game;
     const st = g.state;
     const r = RECIPES[this.order];
-    const atmos = g.build.atmos();
+    const atmos = Math.min(RESTAURANT.atmosCap, g.build.atmos());
     const fast = this.patience / this.patienceMax > 0.5 ? 1.1 : 1;
     // Yokai do not pay. A good meal earns their favour, and favour comes back with tomorrow's tide.
     const value = Math.round(r.price * QUALITY[this.servedQ].mult * (this.def.tip || 1) * (1 + atmos * RESTAURANT.atmosTipBonus) * fast);
@@ -286,7 +287,7 @@ export class Restaurant {
     this.spawned = 0;
     this.specialAt = st.day > 2 && !isBigTideDay(st.day) && Math.random() < RESTAURANT.specialChance ? rand(25, 90) : -1;
     // The big yokai comes first on a spring tide, and has the island to itself until it has eaten.
-    this.bigAt = isBigTideDay(st.day) ? 3 : -1;
+    this.bigAt = isBigTideDay(st.day) ? 12 : -1;
     this.bigGuest = null;
     this.dayT = 0;
   }

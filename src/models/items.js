@@ -674,6 +674,11 @@ function buildMats() {
     leaf2: smooth('#5a9a58', { roughness: 0.9 }),
     trunk: smooth('#6b4a32', { roughness: 0.9 }),
     cup: smooth('#f6f1e6', { roughness: 0.3 }),
+    vermilion: smooth('#d2452f', { roughness: 0.55 }),
+    soil: smooth('#5a4636', { roughness: 1 }),
+    shoji: glow(smooth('#fff3d2', { emissive: '#ffc070', roughness: 0.7 }), 2.1, 0.18),
+    blossom: [smooth('#ff9fc0', { roughness: 0.9 }), smooth('#ffb9d2', { roughness: 0.9 }), smooth('#ffd3e2', { roughness: 0.9 })],
+    blooms: [smooth('#5ea6ff', { roughness: 0.6 }), smooth('#ff8fbc', { roughness: 0.6 }), smooth('#ffffff', { roughness: 0.6 }), smooth('#ffd84a', { roughness: 0.6 })],
   };
 }
 
@@ -761,6 +766,66 @@ export function makeBuilding(type) {
       part(S(0.045, 10, 8), smooth('#f0dcc0', { roughness: 0.4 }), x, 1.13, 0, g, 1, 0.8, 0.5);
     }
     g.userData.swing = sw;
+  } else if (type === 'fence') {
+    // One span of vermilion railing, 1.7 long along x, standing on a grid line.
+    const L = 1.7;
+    for (const x of [-L / 2, L / 2]) {
+      part(new THREE.BoxGeometry(0.1, 0.84, 0.1), M.vermilion, x, 0.42, 0, g);
+      part(once('giboshi', () => lathe([[0, 0.17], [0.03, 0.15], [0.075, 0.08], [0.06, 0.03], [0.085, 0], [0, 0]], 12)), M.gold, x, 0.84, 0, g);
+    }
+    part(slabGeo(L + 0.06, 0.12, 0.07, 0.02, 0.012), M.vermilion, 0, 0.7, 0, g);
+    part(new THREE.BoxGeometry(L - 0.1, 0.05, 0.06), M.vermilion, 0, 0.5, 0, g);
+    part(new THREE.BoxGeometry(L - 0.1, 0.06, 0.07), M.dark, 0, 0.13, 0, g);
+    for (let i = 0; i < 6; i++) part(new THREE.BoxGeometry(0.045, 0.34, 0.045), M.vermilion, -0.64 + i * 0.256, 0.32, 0, g);
+    for (const x of [-0.42, 0.42]) deco(new THREE.BoxGeometry(0.1, 0.09, 0.13), M.gold, x, 0.735, 0, g);
+  } else if (type === 'flowerBox') {
+    part(slabGeo(1.04, 0.42, 0.3, 0.04, 0.015), M.wood, 0, 0.06, 0, g);
+    part(slabGeo(1.1, 0.48, 0.06, 0.04, 0.012), M.dark, 0, 0.32, 0, g);
+    for (const x of [-0.4, 0.4]) part(new THREE.BoxGeometry(0.14, 0.07, 0.44), M.dark, x, 0.035, 0, g);
+    deco(new THREE.BoxGeometry(0.96, 0.03, 0.34), M.soil, 0, 0.37, 0, g);
+    for (let i = 0; i < 9; i++) {
+      const x = -0.4 + (i % 5) * 0.2 + (i > 4 ? 0.1 : 0);
+      const z = i > 4 ? 0.09 : -0.08;
+      const h = 0.2 + ((i * 7) % 4) * 0.045;
+      part(S(0.1, 8, 6), i % 2 ? M.leaf2 : M.leaf, x + 0.03, 0.41, z + 0.02, g, 1, 0.55, 1).userData.noOutline = true;
+      deco(cyl(0.008, 0.01, h, 5), M.leaf, x, 0.38 + h / 2, z, g);
+      const head = M.blooms[(i * 3) % M.blooms.length];
+      for (let k = 0; k < 5; k++) {
+        const a = (k / 5) * Math.PI * 2 + i;
+        deco(S(0.045, 8, 6), head, x + Math.cos(a) * 0.045, 0.39 + h, z + Math.sin(a) * 0.045, g, 1, 0.45, 1);
+      }
+      deco(S(0.03, 8, 6), M.gold, x, 0.405 + h, z, g, 1, 0.6, 1);
+    }
+  } else if (type === 'andon') {
+    // Paper floor lamp on four splayed legs.
+    for (const [x, z] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) {
+      const leg = part(new THREE.BoxGeometry(0.05, 1.08, 0.05), M.dark, x * 0.2, 0.54, z * 0.2, g);
+      leg.rotation.set(z * 0.05, 0, -x * 0.05);
+    }
+    part(slabGeo(0.5, 0.5, 0.05, 0.03, 0.012), M.dark, 0, 0.3, 0, g);
+    part(new THREE.BoxGeometry(0.36, 0.56, 0.36), M.shoji, 0, 0.66, 0, g).userData.noOutline = true;
+    for (const y of [0.52, 0.8]) {
+      deco(new THREE.BoxGeometry(0.39, 0.018, 0.39), M.dark, 0, y, 0, g);
+    }
+    for (const s of [-1, 1]) {
+      deco(new THREE.BoxGeometry(0.018, 0.56, 0.39), M.dark, s * 0.06, 0.66, 0, g);
+      deco(new THREE.BoxGeometry(0.39, 0.56, 0.018), M.dark, 0, 0.66, s * 0.06, g);
+    }
+    part(slabGeo(0.54, 0.54, 0.06, 0.03, 0.012), M.dark, 0, 0.94, 0, g);
+    tube([V(-0.17, 0.99, 0), V(-0.12, 1.2, 0), V(0.12, 1.2, 0), V(0.17, 0.99, 0)], 0.02, M.dark, g, 14, 6);
+    deco(S(0.03, 8, 6), M.gold, 0, 1.21, 0, g);
+  } else if (type === 'sakuraPot') {
+    part(once('potGeo2', () => lathe([[0, 0], [0.22, 0], [0.25, 0.04], [0.33, 0.3], [0.36, 0.35], [0.32, 0.36], [0.29, 0.31], [0, 0.31]], 20)), M.cup, 0, 0, 0, g);
+    deco(new THREE.TorusGeometry(0.335, 0.016, 6, 28), M.ceramic, 0, 0.345, 0, g).rotation.x = Math.PI / 2;
+    deco(new THREE.TorusGeometry(0.27, 0.012, 6, 28), M.ceramic, 0, 0.1, 0, g).rotation.x = Math.PI / 2;
+    deco(cyl(0.29, 0.29, 0.02, 20), M.soil, 0, 0.315, 0, g);
+    tube([V(0, 0.3, 0), V(-0.07, 0.6, 0.02), V(0.06, 0.9, 0), V(-0.02, 1.2, -0.02)], 0.055, M.trunk, g, 20, 8);
+    tube([V(0.03, 0.8, 0), V(0.25, 1.0, 0.06), V(0.4, 1.22, 0.1)], 0.03, M.trunk, g, 10, 6);
+    tube([V(-0.04, 0.66, 0), V(-0.26, 0.9, -0.08), V(-0.4, 1.06, -0.12)], 0.028, M.trunk, g, 10, 6);
+    [[-0.02, 1.36, -0.02, 0.36], [0.42, 1.3, 0.1, 0.27], [-0.42, 1.14, -0.12, 0.26], [0.16, 1.58, 0.06, 0.24], [-0.2, 1.52, 0.12, 0.22], [0.12, 1.2, -0.26, 0.2]].forEach(([x, y, z, r], i) => {
+      part(S(r, 14, 10), M.blossom[i % 3], x, y, z, g, 1, 0.78, 1);
+    });
+    for (let i = 0; i < 5; i++) deco(S(0.03, 6, 5), M.blossom[2], Math.cos(i * 1.9) * 0.2, 0.33, Math.sin(i * 1.9) * 0.2, g, 1, 0.3, 1);
   }
   g.traverse((o) => {
     if (o.isMesh && !o.userData.noOutline) {

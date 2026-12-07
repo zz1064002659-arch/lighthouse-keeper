@@ -20,11 +20,24 @@ export const TIDES = {
 export const TIDE_LOW = TIDES.neap.low;
 export const TIDE_HIGH = TIDES.neap.high;
 
-export const DECK = { cx: 2, cz: 2, cols: 7, rows: 5, cell: 1.7, h: 1.45 };
-DECK.w = DECK.cols * DECK.cell;
-DECK.d = DECK.rows * DECK.cell;
-DECK.x0 = DECK.cx - DECK.w / 2;
-DECK.z0 = DECK.cz - DECK.d / 2;
+// The deck grows east and south when the hall is enlarged; its north-west corner never moves,
+// so a cell keeps its column and row for good.
+const DECK_SIZES = { 1: [7, 5], 2: [8, 6], 3: [9, 7] };
+export const DECK = { x0: -3.95, z0: -2.25, cell: 1.7, h: 1.45, level: 1 };
+// Centre of the first deck: what the lighthouse door and the old paths were laid out around.
+export const DECK_HOME = { x: 2, z: 2 };
+export function deckSize(level) {
+  const [cols, rows] = DECK_SIZES[level] || DECK_SIZES[1];
+  return { cols, rows, w: cols * DECK.cell, d: rows * DECK.cell };
+}
+export function setDeckLevel(level) {
+  const s = deckSize(level);
+  DECK.level = DECK_SIZES[level] ? level : 1;
+  Object.assign(DECK, s);
+  DECK.cx = DECK.x0 + DECK.w / 2;
+  DECK.cz = DECK.z0 + DECK.d / 2;
+}
+setDeckLevel(1);
 
 export const DOCK = { z: 9, x0: 14, x1: 38, w: 2.4, h: 1.1 };
 export const LIGHTHOUSE_POS = new THREE.Vector3(-8.5, TOP_H, -3.5);
@@ -120,12 +133,13 @@ export function createTerrain() {
   const colors = new Float32Array(pos.count * 3);
   const c = new THREE.Color();
   const rnd = mulberry32(11);
-  const grass = new THREE.Color('#8cbc62');
-  const grass2 = new THREE.Color('#6fa152');
-  const dirt = new THREE.Color('#b58d62');
-  const path = new THREE.Color('#c9a878');
-  const sand = new THREE.Color('#f8e8bc');
-  const damp = new THREE.Color('#ecd6a4');
+  // The turf is the colour of the grass blades' feet, so bare ground and meadow read as one lawn.
+  const grass = new THREE.Color('#7fc24a');
+  const grass2 = new THREE.Color('#62ad3c');
+  const dirt = new THREE.Color('#c49a66');
+  const path = new THREE.Color('#dcbb86');
+  const sand = new THREE.Color('#fbeab6');
+  const damp = new THREE.Color('#eed8a2');
   const flat = new THREE.Color('#c6b48e');
   const flat2 = new THREE.Color('#a4b4a2');
   const deep = new THREE.Color('#7f8c8a');

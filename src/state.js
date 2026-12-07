@@ -10,6 +10,8 @@ export function newState() {
     favorYesterday: 0,
     oil: 0,
     lhLevel: 1,
+    deckLevel: 1,
+    trees: {},
     items: {},
     dishes: {},
     furniture: {},

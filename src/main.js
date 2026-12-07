@@ -5,7 +5,7 @@ import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
 import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
 
-import { createTerrain, groundAt, TIDE_HIGH, TIDES, LIGHTHOUSE_POS, SHOP_POS, DECK, DOCK } from './world/terrain.js';
+import { createTerrain, groundAt, TIDE_HIGH, TIDES, LIGHTHOUSE_POS, SHOP_POS, DECK, DOCK, deckSize } from './world/terrain.js';
 import { createWater } from './world/water.js';
 import { createSky } from './world/sky.js';
 import { createEnvironment } from './world/env.js';
@@ -29,15 +29,15 @@ import { AudioFX } from './audio.js';
 import { Voice } from './voice.js';
 import { FX } from './fx.js';
 import {
-  PHASES, LIGHTHOUSE, RECIPES, NIGHT, BUILDINGS, ITEMS, QUALITY, HALL, isBigTideDay, isMerchantDay, favorBonus,
+  PHASES, LIGHTHOUSE, RECIPES, NIGHT, BUILDINGS, ITEMS, QUALITY, HALL, EXPAND, TREE, TIDE, RAIDERS,
+  isBigTideDay, isMerchantDay, favorBonus,
 } from './data.js';
 import {
-  newState, save, load, clearSave, canAfford, takeItem, addDish, itemCount, dishCount, pay,
+  newState, save, load, clearSave, canAfford, takeItem, addItem, addDish, itemCount, dishCount, pay,
 } from './state.js';
 import { clamp, damp, lerp, smoothstep } from './util.js';
 
 const HUT_DOOR = new THREE.Vector3(SHOP_POS.x, DECK.h, SHOP_POS.z + 2.9);
-const DECK_VIEW = new THREE.Vector3(DECK.cx, DECK.h + 0.4, DECK.cz + 0.6);
 
 class Game {
   constructor() {
@@ -51,7 +51,7 @@ class Game {
     this.phaseDur = 60;
     this.waterLevel = TIDE_HIGH;
     this.waterAnim = null;
-    this.clockVal = 0.62;
+    this.clockVal = 0.42;
     this.t = 0;
     this.shake = 0;
     this.dirty = true;
@@ -69,7 +69,8 @@ class Game {
     renderer.setSize(window.innerWidth, window.innerHeight);
     renderer.shadowMap.enabled = true;
     renderer.shadowMap.type = THREE.PCFSoftShadowMap;
-    renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    // Neutral keeps the painted colours as they were mixed; filmic curves grey the sky and the grass.
+    renderer.toneMapping = THREE.NeutralToneMapping;
     renderer.outputColorSpace = THREE.SRGBColorSpace;
     document.getElementById('app').appendChild(renderer.domElement);
     this.renderer = renderer;
@@ -102,9 +103,8 @@ class Game {
     this.tutorial = new Tutorial(this);
     this.construct = new Construction(this);
     this.cutscene = new Intro(this);
-    // The title shows the island as it will be: hall standing, lamp lit.
-    this.construct.apply(true);
-    this.build.rebuild();
+    // The title shows the island as it will be: the bathhouse standing, the great lamp lit.
+    this.showcase();
 
     this.input = { keys: {}, drag: null };
     this.raycaster = new THREE.Raycaster();
@@ -139,7 +139,8 @@ class Game {
     scene.add(this.world.dock.group);
     this.world.stash = makeStash();
     scene.add(this.world.stash.group);
-    this.world.scenery = makeScenery(scene);
+    this.world.scenery = makeScenery(scene, this.world.shop.wingRect);
+    this.world.scenery.onFell = (tree, at) => this.onTreeFell(tree, at);
     this.world.town = makeSpiritTown(scene);
     this.world.clouds = makeClouds(scene);
     this.world.fireflies = makeFireflies(scene);
@@ -154,8 +155,26 @@ class Game {
 
   obstacles() {
     const o = [...this.staticObstacles, ...this.build.obstacles()];
-    if (DECK.built) o.push(this.world.shop.obstacle);
+    if (DECK.built) o.push(...this.world.shop.obstacles);
     return o;
+  }
+
+  // What the title screen (and nothing else) shows: the finished island, dressed.
+  showcase() {
+    const st = this.state;
+    const B = (type, col, row, rot = 0) => ({ type, col, row, rot });
+    const F = (e, col, row) => ({ type: 'fence', e, col, row });
+    st.buildings = [
+      B('table', 1, 4), B('table', 3, 4), B('table', 5, 4), B('table', 7, 4), B('table', 2, 2), B('table', 6, 2),
+      B('sakuraPot', 0, 6), B('sakuraPot', 8, 6), B('pine', 0, 1), B('pine', 8, 1),
+      B('andon', 2, 6), B('andon', 6, 6), B('lanternPost', 0, 3), B('lanternPost', 8, 3),
+      B('flowerBox', 1, 6), B('flowerBox', 7, 6), B('stoneLantern', 4, 2), B('chime', 4, 5),
+    ];
+    for (let c = 0; c < 9; c++) if (c < 3 || c > 5) st.buildings.push(F('h', c, 7));
+    for (let r = 2; r < 7; r++) st.buildings.push(F('v', 0, r), F('v', 9, r));
+    this.construct.apply(true, 3);
+    this.world.lighthouse.setLevel(3);
+    this.build.rebuild();
   }
 
   tideLevels(day) {
@@ -231,8 +250,13 @@ class Game {
     this.tide.clear();
     this.build.stop();
     this.build.rebuild();
-    this.construct.apply(!!st.flags.restaurant);
+    this.construct.apply(!!st.flags.restaurant, st.deckLevel || 1);
     this.world.lighthouse.setLevel(st.lhLevel);
+    const scenery = this.world.scenery;
+    scenery.reset();
+    for (const id in st.trees) scenery.setTree(id, true);
+    this.morning = false;
+    this.chopT = 0;
     this.world.stash.setOpened(!!st.flags.stash);
     const stove = this.stove;
     stove.queue = [];
@@ -253,8 +277,15 @@ class Game {
     this.paused = false;
     this.timeScale = 1;
     this.waterAnim = null;
-    this.waterLevel = this.tideLevels(st.day).high;
+    this.waterLevel = this.dawnLevel(st.day);
     this.markDirty();
+  }
+
+  // Where the sea stands when a day begins. The first day is the scripted one and opens at the high mark;
+  // after that every morning starts part-way out and climbs to its peak around noon.
+  dawnLevel(day) {
+    if (day < 2) return this.tideLevels(day).high;
+    return TIDE.morningLevel[isBigTideDay(day) ? 'spring' : 'neap'];
   }
 
   placePlayer(x, z, facing, camYaw = null) {
@@ -284,11 +315,17 @@ class Game {
     const tides = this.tideLevels(st.day);
     if (name === 'day') {
       this.backCount = 0;
-      this.animateWater(this.waterLevel, tides.high, big ? 14 : 8);
+      this.morning = st.day > 1;
+      if (this.morning) {
+        // The tide is still coming in: a little is left on the sand until the water covers it toward noon.
+        this.waterLevel = Math.min(this.waterLevel, this.dawnLevel(st.day));
+        this.animateWater(this.waterLevel, tides.high, PHASES.day.dur * TIDE.morningRise);
+        this.tide.spawnMorning();
+      } else this.animateWater(this.waterLevel, tides.high, 8);
       this.restaurant.startDay();
       this.merchantAt = isMerchantDay(st.day) ? 10 : -1;
       if (!this.tutorial.onDayStart() && st.day > 1) {
-        ui.banner(`第 ${st.day} 天 · 涨潮`, 'day', '食堂开张，妖怪们会乘着潮水上岛', 4);
+        ui.banner(`第 ${st.day} 天 · 清晨`, 'day', '潮水还没涨满：沙滩上留着些东西，客人也陆续上岛了', 4.5);
         if (big) {
           this.after(1.2, () => {
             ui.banner('今天是大潮！', 'big', '大妖会最先上岛。招待好它，小客人们才会跟着来', 7);
@@ -299,6 +336,7 @@ class Game {
         }
       }
     } else if (name === 'ebb') {
+      this.morning = false;
       this.restaurant.stop();
       if (big) this.phaseDur = PHASES.ebb.springDur;
       this.tide.spawnEbb();
@@ -338,9 +376,9 @@ class Game {
         ${icon('oil')}
         <div class="gap">今晚需要 ${need}，只剩 ${st.oil}<br>还差 <b>${need - st.oil}</b></div>
         ${icon('raider')}
-        <div class="gap">黑潮<br><b>×${n}</b></div>
+        <div class="gap">${RAIDERS}<br><b>×${n}</b></div>
       </div>
-      <p>灯光会变暗，讨厌人类的「黑潮」会趁黑上岸，偷走食台、装饰和食材。</p>
+      <p>灯光会变暗，不怀好意的${RAIDERS}会趁黑摸上岸，偷走食台、装饰和食材。</p>
       <div class="choices">
         <button class="choice primary" data-act="defend">${icon('lantern')}<b>守夜</b><span>提灯把它们赶回海里，打散了还能捡到灵贝和萤藻</span></button>
         <button class="choice" data-act="sleep">${icon('sleep')}<b>睡觉</b><span>什么都不管，明早再看看少了什么</span></button>
@@ -383,7 +421,7 @@ class Game {
     if (big) fc = '<b>明天是大潮！</b>大妖会最先上岛，记得备好食材。';
     else if (merchant) fc = '<b>明天会有人类商船靠岸。</b>带着宝贝去码头找行商吧。';
     let nightLine = '灯塔整夜亮着，海面很安静。';
-    if (result.mode === 'raid') nightLine = `你提着灯守了一夜，驱散了 ${result.defeated}/${result.total} 只黑潮。`;
+    if (result.mode === 'raid') nightLine = `你提着灯守了一夜，赶跑了 ${result.defeated}/${result.total} 只${RAIDERS}。`;
     if (result.mode === 'sleep') nightLine = '灯光暗了一整夜。早上醒来，有些东西不见了。';
     const lost = st.log.lost.length ? `<p>被偷走的：${st.log.lost.join('、')}<br><small>潮水有时会把被偷的东西冲回来。</small></p>` : '';
     this.ui.modal(`<h2>第 ${st.day} 天 · 结束</h2>
@@ -408,12 +446,19 @@ class Game {
       this.tide.clear();
       this.restaurant.clearAll();
       this.waterAnim = null;
-      this.waterLevel = this.tideLevels(st.day).high;
       this.ui._tideDir = 0;
       st.favorYesterday = st.log.favor;
       st.day += 1;
+      this.waterLevel = this.dawnLevel(st.day);
       st.log = { favor: 0, served: 0, lost: [] };
       st.phase = 'day';
+      // Felled trees grow back overnight.
+      for (const id in st.trees) {
+        if (--st.trees[id] <= 0) {
+          delete st.trees[id];
+          this.world.scenery.regrow(id);
+        }
+      }
       save(st);
       this.savedState = st;
       this.paused = false;
@@ -446,6 +491,7 @@ class Game {
       case 'upgrade': return this.upgrade();
       case 'repair': return this.repair();
       case 'hall': return this.buildHall();
+      case 'expand': return this.expand();
       case 'craft': return this.craft(arg);
       case 'place': return this.place(arg);
       case 'trade': this.merchant.trade(arg); return this.markDirty();
@@ -462,7 +508,7 @@ class Game {
         this.night.startRaid();
         this.phaseT = 0;
         this.phaseDur = this.night.timer;
-        this.ui.banner('守夜开始', 'big', '靠近黑潮，按空格或鼠标左键挥灯驱散它们', 4);
+        this.ui.banner('守夜开始', 'big', `靠近${RAIDERS}，按空格或鼠标左键挥灯，把它们赶回海里`, 4);
         return;
       case 'sleep':
         this.ui.closeModal();
@@ -633,9 +679,10 @@ class Game {
     const st = this.state;
     const def = BUILDINGS[type];
     if (!def || !st.flags.restaurant) return;
-    if (this.tutorial.craftLocked(type)) {
+    const why = this.tutorial.craftLocked(type);
+    if (why) {
       this.audio.play('error');
-      return this.ui.toast('炭炭：先做食台！客人来了得有地方坐。');
+      return this.ui.toast(why);
     }
     if (!pay(st, def.cost)) {
       this.audio.play('error');
@@ -658,34 +705,138 @@ class Game {
     this.markDirty();
   }
 
+  // Timber only: the deck gains a column and a row, and the stove spirit adds a storey to the hall behind it.
+  expand() {
+    const st = this.state;
+    const next = (st.deckLevel || 1) + 1;
+    const def = EXPAND[next];
+    if (!def || !st.flags.restaurant || this.construct.active || this.cine) return;
+    const refuse = (msg) => {
+      this.audio.play('error');
+      this.ui.toast(msg);
+    };
+    if (this.tutorial.step !== 'done') return refuse('炭炭：先把眼前的事忙完，再扩建也不迟！');
+    if (this.restaurant.guests.some((gu) => gu.big)) return refuse('炭炭：大妖怪还在呢！等它吃完再施法。');
+    if (!pay(st, def.cost)) return refuse('木头不够。岛上的树可以砍：走到树跟前按空格');
+    st.deckLevel = next;
+    const oldCols = DECK.cols;
+    const oldRows = DECK.rows;
+    this.ui.closePanel();
+    this.build.stop();
+    // The keeper watches from the grass south of where the new deck will end.
+    const size = deckSize(next);
+    const cx = DECK.x0 + size.w / 2;
+    this.placePlayer(cx - 1.6, DECK.z0 + size.d + 3.4, Math.PI, 0.3);
+    this.cine = {
+      target: new THREE.Vector3(cx, DECK.h + 1.6 + next * 1.1, DECK.z0 + size.d / 2 - 2.4),
+      yaw: 0.6, pitch: 0.36, dist: 24 + next * 3.5, orbit: -0.07,
+    };
+    this.construct.expand(next, () => {
+      this.build.onExpand(oldCols, oldRows);
+      this.markDirty();
+      this.after(2.0, () => {
+        this.cine = null;
+        const S = (text) => ({ name: '炭炭', text });
+        this.ui.dialog(next === 2 ? [
+          S('锵锵——二层楼！木台也宽出了一圈，能多摆好几张桌子。'),
+          S('原来贴着东边和南边的栏杆，我顺手给你挪到新的边上去啦。'),
+        ] : [
+          S('看！这才叫「汤屋」——三层金顶，东厢起楼，整片海上找不出第二家！'),
+          S('妖怪们老远就能看见这片屋顶。往后的客人，只会越来越多。'),
+        ]);
+      });
+    });
+    this.markDirty();
+  }
+
+  // A new lighthouse: the old tower comes apart and a taller one goes up in its place, ring by ring.
   upgrade() {
     const st = this.state;
-    const next = LIGHTHOUSE[st.lhLevel + 1];
-    if (!next || !pay(st, next.cost)) {
+    const to = st.lhLevel + 1;
+    const next = LIGHTHOUSE[to];
+    if (!next || this.construct.active || this.cine) return;
+    if (!pay(st, next.cost)) {
       this.audio.play('error');
       return;
     }
-    st.lhLevel++;
-    st.oil = Math.min(st.oil + 2, next.cap);
-    this.world.lighthouse.setLevel(st.lhLevel);
-    this.audio.play('upgrade');
-    this.lhFlare = 1.4;
-    for (let i = 0; i < 4; i++) setTimeout(() => this.fx.sparkle(this.world.lighthouse.lampWorld.clone().add(new THREE.Vector3(0, -i * 2.5, 0)), '#ffe08a', 16), i * 150);
     this.ui.closePanel();
-    const lines = [
-      { name: '', text: `灯塔升到了 Lv${st.lhLevel}「${next.name}」。灯光比以前照得更远了。` },
-      { name: '炭炭', text: `${next.unlock} 从下一次退潮开始，沙滩上会出现以前见不到的东西！` },
-    ];
-    if (st.lhLevel === 3) {
-      st.flags.finished = true;
-      lines.push(
-        { name: '', text: '那一晚，交界的海面被照得通亮。' },
-        { name: '', text: '远处海平线上，另一座熄灭多年的灯塔，似乎也轻轻闪了一下。' },
-        { name: '', text: '（原型的主线到这里结束。你可以继续经营这座岛，招待更多的妖怪。）' },
-      );
-    }
-    this.ui.dialog(lines);
+    this.build.stop();
+    const lh = this.world.lighthouse;
+    const base = LIGHTHOUSE_POS;
+    const H = lh.models[to].H;
+    // Step the keeper back from the door so the tower has room to change.
+    const d = lh.doorWorld;
+    const out = new THREE.Vector3(d.x - base.x, 0, d.z - base.z).normalize();
+    this.placePlayer(d.x + out.x * 3.0, d.z + out.z * 3.0, Math.atan2(-out.x, -out.z), 0.7);
+    // Seen from the south and from above the treetops, so neither the hall nor the grove gets in the way.
+    this.cine = { target: new THREE.Vector3(base.x, base.y + H * 0.5, base.z), yaw: 0.55, pitch: 0.2, dist: 14 + H * 1.2, orbit: -0.035 };
+    this.lhForce = 0;
+    this.construct.raiseTower(to, () => {
+      st.lhLevel = to;
+      st.oil = Math.min(st.oil + 2, next.cap);
+      this.lhForce = null;
+      this.lhFlare = 1.6;
+      this.audio.play('ignite');
+      const lamp = lh.lampWorld;
+      this.fx.ring(lamp.clone(), 7 + to, '#ffe9a8');
+      for (let i = 0; i < 5; i++) this.fx.sparkle(lamp.clone().add(new THREE.Vector3(0, -i * 2.4, 0)), '#ffe08a', 16);
+      this.ui.banner(`灯塔 Lv${to} ·「${next.name}」`, 'gift', '灯光比以前照得更远了', 4.5);
+      this.markDirty();
+      this.after(3.2, () => {
+        this.cine = null;
+        const lines = [
+          { name: '炭炭', text: '妖怪的伟力，很神奇吧～' },
+          { name: '', text: `灯塔升到了 Lv${to}「${next.name}」。灯光比以前照得更远了。` },
+          { name: '炭炭', text: `${next.unlock} 从下一次退潮开始，沙滩上会出现以前见不到的东西！` },
+        ];
+        if (to === 3) {
+          st.flags.finished = true;
+          lines.push(
+            { name: '', text: '那一晚，交界的海面被照得通亮。' },
+            { name: '', text: '远处海平线上，另一座熄灭多年的灯塔，似乎也轻轻闪了一下。' },
+            { name: '', text: '（原型的主线到这里结束。你可以继续经营这座岛，招待更多的妖怪。）' },
+          );
+        }
+        this.ui.dialog(lines);
+      });
+    });
     this.markDirty();
+  }
+
+  // ---------------- trees ----------------
+  // Space in front of a tree: a few blows of the hatchet bring it down. It grows back overnight.
+  chop() {
+    const st = this.state;
+    if (this.busy || this.ui.panel || this.cine || this.build.mode || this.construct.active || !st.flags.stash) return false;
+    if (st.phase === 'night' && this.night.mode !== 'quiet') return false;
+    const sc = this.world.scenery;
+    const p = this.player.pos;
+    const tree = sc.nearestTree(p);
+    if (!tree) return false;
+    if (!this.player.attack(true)) return true;
+    this.player.facing = Math.atan2(tree.x - p.x, tree.z - p.z);
+    this.audio.play('swing');
+    this.after(0.15, () => {
+      if (tree.down || tree.fall) return;
+      const felled = sc.hitTree(tree, p);
+      const n = TREE.woodPerHit + (felled ? TREE.fellBonus : 0);
+      addItem(st, 'wood', 0, n);
+      if (felled) st.trees[tree.id] = TREE.regrowDays;
+      this.audio.play('chop');
+      const at = new THREE.Vector3(tree.x, tree.y + 1.1, tree.z).lerp(new THREE.Vector3(p.x, tree.y + 1.1, p.z), 0.35);
+      this.fx.puff(at, '#e9cf9c', 5, 1.1, 0.4);
+      this.ui.floatText(at.clone().setY(at.y + 0.9), `+${n} ${ITEMS.wood.name}`, '#fff8e8', false, 'wood');
+      this.shake = Math.max(this.shake, 0.05);
+      this.markDirty();
+    });
+    return true;
+  }
+
+  onTreeFell(tree, at) {
+    this.audio.play('timber');
+    this.shake = Math.max(this.shake, 0.16);
+    this.fx.puff(at, '#cfe8a0', 12, 2.2, 0.7);
+    this.fx.puff(at.clone().setY(at.y - 0.2), '#f0e2c0', 8, 1.8, 0.5);
   }
 
   // ---------------- interaction ----------------
@@ -768,6 +919,17 @@ class Game {
       }
       add(it.pos.x, it.pos.z, 2.1, { id: `t${it.phase}`, pos: it.pos.clone().setY(it.base + 0.95), label, sub, icon: ic, tint, act: () => this.tide.pickup(it, this.player) }, 0.12);
     }
+
+    // A tree within reach is only offered when nothing else is: it answers to Space, not E.
+    if (!best && st.flags.stash) {
+      const tree = world.scenery.nearestTree(p);
+      if (tree) {
+        best = {
+          id: `tree${tree.id}`, key: '空格', pos: new THREE.Vector3(tree.x, tree.y + 2.3, tree.z), label: '砍树',
+          sub: `还要 ${tree.hp} 下 · 明天会再长出来`, icon: 'axe', tint: '#e4f0c8', act: () => this.chop(), score: 1,
+        };
+      }
+    }
     return best;
   }
 
@@ -796,9 +958,13 @@ class Game {
   updatePrompt() {
     const ui = this.ui;
     const b = this.build;
-    if (b.mode === 'place') return ui.prompt(`<em>摆放 · ${BUILDINGS[b.type].name} ×${b.stock(b.type)}</em><kbd>左键</kbd>放下　<kbd>R</kbd>旋转　<kbd>右键</kbd>结束`);
+    if (b.mode === 'place') {
+      const def = BUILDINGS[b.type];
+      const how = def.edge ? '<kbd>左键</kbd>装在最近的边线上' : '<kbd>左键</kbd>放下　<kbd>R</kbd>旋转';
+      return ui.prompt(`<em>摆放 · ${def.name} ×${b.stock(b.type)}</em>${how}　<kbd>右键</kbd>结束`);
+    }
     if (b.mode === 'remove') return ui.prompt('<em>收回家具</em><kbd>左键</kbd>收回背包　<kbd>右键</kbd>结束');
-    if (this.state.phase === 'night' && this.night.mode === 'raid') return ui.prompt('<kbd>空格</kbd>挥灯驱散黑潮');
+    if (this.state.phase === 'night' && this.night.mode === 'raid') return ui.prompt(`<kbd>空格</kbd>挥灯驱赶${RAIDERS}`);
     ui.prompt('');
   }
 
@@ -898,7 +1064,8 @@ class Game {
       case 'KeyR': if (this.build.mode) this.build.rotate(); break;
       case 'Space':
         e.preventDefault();
-        if (this.state.phase === 'night') this.night.playerAttack();
+        if (this.state.phase === 'night' && this.night.mode === 'raid') this.night.playerAttack();
+        else if (!this.chop() && this.state.phase === 'night') this.night.playerAttack();
         break;
       case 'Escape':
         if (this.build.mode) {
@@ -932,7 +1099,7 @@ class Game {
   targetClock() {
     const st = this.state;
     const p = clamp(this.phaseT / this.phaseDur, 0, 1);
-    if (this.mode === 'title') return 0.72;
+    if (this.mode === 'title') return 0.42;
     switch (st.phase) {
       case 'day': return this.tutorial.dayClock() ?? 0.3 + 0.34 * p;
       case 'ebb': return 0.66 + 0.125 * p;
@@ -984,16 +1151,16 @@ class Game {
     sky.uMoonDay.value = damp(sky.uMoonDay.value, spring ? 0.85 : 0, 1.5, rawDt);
     this.world.shop.update(this.t, night);
     this.world.town.update(night);
-    this.world.clouds.update(rawDt, night);
+    this.world.clouds.update(rawDt, night, this.env.tint);
     this.world.fireflies.update(this.t, night);
-    this.world.scenery.update(this.t);
+    this.world.scenery.update(this.t, dt);
     this.world.seaLanterns.update(this.t, rawDt, night, this.waterLevel);
     this.player.setNight(night, this.night.mode === 'raid');
     const legend = cut && this.cutscene.stage === 'legend';
     this.bloom.strength = legend ? 0.55 : lerp(0.22, 0.85, night);
     this.bloom.threshold = legend ? 0.85 : lerp(1.6, 0.75, night);
     this.audio.update(rawDt, night);
-    this.fx.update(dt || rawDt * 0.3);
+    this.fx.update(dt || (cut ? rawDt : rawDt * 0.3));
 
     if (!cut) this.updateCamera(rawDt);
     if (playing) {
@@ -1011,6 +1178,32 @@ class Game {
     }
     this.ui.tick(rawDt);
     this.composer.render();
+    this.governRes(rawDt);
+  }
+
+  // On a machine that cannot hold ~30 fps the picture is rendered a little smaller rather than the
+  // game running in slow motion. Only ever steps down, and only while the page really has the screen
+  // (a background tab is throttled by the browser, which says nothing about the GPU).
+  governRes(rawDt) {
+    if (!document.hasFocus() || document.visibilityState !== 'visible' || this.t < 6) {
+      this.resT = 0;
+      this.resN = 0;
+      this.resSlow = 0;
+      return;
+    }
+    this.resT = (this.resT || 0) + rawDt;
+    this.resN = (this.resN || 0) + 1;
+    if (this.resT < 2.5) return;
+    const avg = this.resT / this.resN;
+    this.resT = 0;
+    this.resN = 0;
+    this.resSlow = avg > 0.031 ? (this.resSlow || 0) + 1 : 0;
+    const ratio = this.renderer.getPixelRatio();
+    if (this.resSlow < 2 || ratio <= 0.7) return;
+    this.resSlow = 0;
+    const next = Math.max(0.7, ratio * 0.82);
+    this.renderer.setPixelRatio(next);
+    this.composer.setPixelRatio(next);
   }
 
   updateSim(dt) {
@@ -1056,6 +1249,9 @@ class Game {
         if (it) this.tide.pickup(it, this.player);
       }
     } else this.holdE = 0;
+    // Holding Space keeps the hatchet going until the tree is down.
+    if (this.input.keys.Space && canMove && this.night.mode !== 'raid' && this.player.cooldown <= 0) this.chop();
+    if (this.morning && !this.waterAnim) this.morning = false;
     this.stove.update(dt, this.player, this.t);
     this.updateStove(dt);
     this.tide.update(dt, this.t);
@@ -1080,6 +1276,22 @@ class Game {
     );
   }
 
+  // What the follow camera may not pass through: the tower and the hall, as boxes with a roof height.
+  cameraBlockers() {
+    const lh = this.world.lighthouse;
+    const out = [{ x: LIGHTHOUSE_POS.x, z: LIGHTHOUSE_POS.z, hw: 2.9, hd: 2.9, top: LIGHTHOUSE_POS.y + lh.models[lh.level].H + 4.5 }];
+    if (DECK.built) {
+      const shop = this.world.shop;
+      const top = SHOP_POS.y + [0, 5.6, 9.2, 12.6][shop.level];
+      shop.obstacles.forEach((o, i) => out.push({ x: o.x, z: o.z, hw: o.hw + 0.9, hd: o.hd + 0.9, top: i ? top - 3 : top }));
+    }
+    return out;
+  }
+
+  inBlocker(o, p) {
+    return p.y < o.top && Math.abs(p.x - o.x) < o.hw && Math.abs(p.z - o.z) < o.hd;
+  }
+
   updateCamera(dt) {
     const c = this.cam;
     c.yaw = damp(c.yaw, c.tyaw, 10, dt);
@@ -1097,11 +1309,26 @@ class Game {
     c.target.lerp(target, 1 - Math.exp(-8 * dt));
     const pos = this.pose(c.target, c.yaw, c.pitch, c.dist, new THREE.Vector3());
     const look = c.target.clone();
+    // Never leave the follow camera inside or behind the hall or the tower: slide it in toward the keeper instead.
+    if (this.mode === 'play') {
+      const blockers = this.cameraBlockers().filter((o) => !this.inBlocker(o, c.target));
+      const probe = new THREE.Vector3();
+      let k = 1;
+      for (let s = 0.12; s <= 1.0001 && k === 1; s += 0.04) {
+        probe.lerpVectors(c.target, pos, s);
+        if (blockers.some((o) => this.inBlocker(o, probe))) k = Math.max(0.1, s - 0.08);
+      }
+      this.camPull = damp(this.camPull ?? 1, k, k < (this.camPull ?? 1) ? 16 : 2.5, dt);
+      pos.lerpVectors(c.target, pos, this.camPull);
+    }
 
     // A staged shot (repairing the lamp, raising the hall) or the overhead view used for placing furniture.
     let shot = this.cine;
     if (!shot && this.build.mode && this.mode === 'play') {
-      shot = this.buildView || (this.buildView = { target: DECK_VIEW, pitch: 0.92, dist: 19 });
+      // Recomputed whenever the deck changes size (construct.apply clears it).
+      shot = this.buildView || (this.buildView = {
+        target: new THREE.Vector3(DECK.cx, DECK.h + 0.4, DECK.cz + 0.6), pitch: 0.92, dist: 19 + (DECK.level - 1) * 2.6,
+      });
       shot.yaw = c.yaw;
     }
     if (shot) {
@@ -1114,6 +1341,14 @@ class Game {
       const k = smoothstep(0, 1, this.cineK);
       pos.lerp(this.pose(s.target, s.yaw, s.pitch, s.dist, new THREE.Vector3()), k);
       look.lerp(s.target, k);
+    }
+    if (this.mode === 'title') {
+      // The island sits in the right half of the frame; the title has the open sea on the left to itself.
+      const side = 9.5;
+      pos.x -= Math.cos(c.yaw) * side;
+      pos.z += Math.sin(c.yaw) * side;
+      look.x -= Math.cos(c.yaw) * side;
+      look.z += Math.sin(c.yaw) * side;
     }
     const floor = Math.max(groundAt(pos.x, pos.z), this.waterLevel) + 0.6;
     if (pos.y < floor) pos.y = floor;

@@ -212,6 +212,41 @@ const BODY = {
     + dot(22, 17, 1.7, '#f08a8a') + dot(29, 15, 1.7, '#f08a8a') + dot(27, 20, 1.4, '#7fc0e0')
     + ln('M24 23.5V30', 1.4) + rect(20, 30, 8, 14, 1, '#f8c4d2', 2) + ln('M24 33V41', 1.2, '#c9788f'),
 
+  fence: rect(6, 10, 6, 34, 1.2, '#d4452f') + rect(36, 10, 6, 34, 1.2, '#d4452f')
+    + p('M5 10L9 4L13 10Z', '#e8c06a', 1.8) + p('M35 10L39 4L43 10Z', '#e8c06a', 1.8)
+    + rect(3, 15, 42, 5.5, 1.5, '#e8553a') + rect(12, 25, 24, 3.6, 1, '#d4452f', 2)
+    + ln('M17 28.6V38M22 28.6V38M27 28.6V38M32 28.6V38', 3, INK) + ln('M17 28.6V38M22 28.6V38M27 28.6V38M32 28.6V38', 1.4, '#e8553a')
+    + rect(12, 38, 24, 3.6, 1, '#5b3a24', 2)
+    + hl('M6 16.5H40V18H6Z', '#ffb09a', 0.8),
+  flowerBox: ln('M13 30C13 24 12 21 11 18M24 30C24 24 24 20 24 15M35 30C35 24 36 21 37 18M18.5 30V24M29.5 30V24', 1.8, '#3f7f45')
+    + [[11, 15, '#5ea6ff'], [24, 11.5, '#ff8fbc'], [37, 15, '#ffd84a'], [18.5, 21.5, '#ffffff'], [29.5, 21.5, '#5ea6ff']]
+      .map(([x, y, col]) => [0, 72, 144, 216, 288].map((a) => `<circle cx="${(x + Math.cos((a * Math.PI) / 180) * 3.3).toFixed(1)}" cy="${(y + Math.sin((a * Math.PI) / 180) * 3.3).toFixed(1)}" r="2.9" fill="${col}" stroke-width="1.3"/>`).join('') + dot(x, y, 1.9, '#ffb63d')).join('')
+    + p('M5 29H43L40 43H8Z', '#b08a5e') + rect(3, 27, 42, 5, 1.5, '#7a5534', 2.2)
+    + ln('M12 36H36', 1.3, '#7e5f3c') + hl('M9 33.5H22V35H9.4Z', '#d0ab7c', 0.8),
+  andon: glowDot(24, 24, 19, '#ffcf7a', 0.45)
+    + ln('M15 38L12 45M33 38L36 45', 3.2)
+    + `<path d="M18 10C18 3 30 3 30 10" fill="none" stroke="${INK}" stroke-width="2.4"/>`
+    + rect(10, 9.5, 28, 4.5, 1.2, '#4a2f1e', 2) + rect(13, 14, 22, 23, 1, '#fff0c4')
+    + ln('M24 14V37M13 25.5H35', 1.5, '#4a2f1e')
+    + p('M24 20C26.5 23.5 27.5 25 27.5 27.5C27.5 30 26 31.5 24 31.5C22 31.5 20.5 30 20.5 27.5C20.5 25 21.5 23.5 24 20Z', '#f7a93c', 1.4)
+    + rect(10, 36.5, 28, 4, 1.2, '#4a2f1e', 2),
+  sakuraPot: p('M13 35H35L32 44.5H16Z', '#f6f1e6') + rect(11, 31.5, 26, 4.5, 1.5, '#5b7fa5') + ln('M15.5 40H32.5', 1.4, '#5b7fa5')
+    + ln('M24 31.5C24 26 21 23 23 17M23.5 24C28 22 31 19 33 15', 5) + ln('M24 31.5C24 26 21 23 23 17M23.5 24C28 22 31 19 33 15', 2.4, '#7a5538')
+    + c(15, 16, 8, '#ff9fc0', 2) + c(26, 10, 8.5, '#ffb9d2', 2) + c(36, 15, 6.5, '#ff9fc0', 2) + c(20, 22, 5, '#ffd3e2', 1.8)
+    + dot(13, 14, 1.2, '#fff') + dot(24, 7.5, 1.3, '#fff') + dot(29, 12, 1.1, '#fff') + dot(37, 14, 1.1, '#fff') + dot(18, 19, 1, '#d4452f') + dot(27, 12.5, 1, '#d4452f')
+    + dot(7, 30, 1.6, '#ffb9d2') + dot(41, 26, 1.4, '#ffb9d2'),
+  // Deck enlargement: the old floor with a new strip of tiles and an arrow pushing outward.
+  expand: glowDot(24, 24, 21, '#8ff0e0', 0.3)
+    + p('M5 26L22 17L33 23L16 32Z', '#b98252') + ln('M10.6 23L27.6 32M16.3 20L33.3 29', 1.1, '#7e5f3c')
+    + p('M16 32L33 23L43 28.5L26 38Z', '#e6c898', 2) + ln('M21.5 35L38.5 26', 1.1, '#b08a5e')
+    + p('M5 26L16 32L26 38V42L5 30Z', '#7a5534', 2) + p('M26 38L43 28.5V32.5L26 42Z', '#5b3a24', 2)
+    + p('M22 17L24 5L33 9L28 12L33 23Z', '#3c7564', 2)
+    + ln('M35 12L43 8M43 8H38M43 8V13', 2.6, '#49b89a') + sparkle(10, 11, 4, '#fff'),
+  axe: rot(-35, rect(21.5, 9, 5, 36, 2, '#b08a5e', 2.2)
+    + p('M26 8H31C39 9 42 16 41 24C36 21 31 21 26 23Z', '#c2cad6') + hl('M35 12C38 14 39.5 18 39.5 21C37 19 34 18.5 31.5 19Z', '#ffffff', 0.8)
+    + rect(19, 8, 10, 15, 1.5, '#7b8698', 2))
+    + sparkle(9, 13, 3.6, '#fff3a8'),
+
   // ---- currency, gauges, misc ----
   coin: p('M24 5C33 5 38 14 38 24C38 34 33 43 24 43C15 43 10 34 10 24C10 14 15 5 24 5Z', '#f6d77a')
     + hl('M14.5 23C14.5 15 17.5 10 21.5 8.5C18.5 12.5 17.5 18 17.5 29Z', '#fff3c0', 0.9)
@@ -243,12 +278,18 @@ const BODY = {
     + ln('M9 18H39M18 18L24 44M30 18L24 44M18 18L24 4L30 18', 1.3, '#8a4fc0'),
   check: c(24, 24, 18, '#6fc27a') + ln('M15 24.5L21.5 31L33.5 18', 4.2, '#fff'),
   arrow: ln('M8 24H38M28 13L39 24L28 35', 4.4),
-  raider: glowDot(24, 26, 22, '#6a5ad0', 0.3)
-    + p('M24 5C34 12 41 24 39 34C38 41 31 45 27 41C25 39 23 39 21 41C17 45 10 41 9 34C7 24 14 12 24 5Z', '#2a2350')
-    + hl('M15 27C15 20 19 13 23 9.5C20 15 18.5 21 18.5 30Z', '#5a4fa0', 0.9)
-    + `<ellipse cx="18" cy="27" rx="4" ry="3" fill="#ffe066" stroke="none" transform="rotate(18 18 27)"/>`
-    + `<ellipse cx="30" cy="27" rx="4" ry="3" fill="#ffe066" stroke="none" transform="rotate(-18 30 27)"/>`
-    + dot(18.5, 27.5, 1.3, '#2a2350') + dot(29.5, 27.5, 1.3, '#2a2350'),
+  // Crab general: the face of the night raiders.
+  raider: glowDot(24, 27, 22, '#ff8a5a', 0.3)
+    + ln('M9 33L3 38M10 37L5 43M39 33L45 38M38 37L43 43', 2.6)
+    + p('M8 20C3 19 1 13 4 8C6 11 9 11 11 9C12 13 12 17 8 20Z', '#e8795a', 2)
+    + p('M40 20C45 19 47 13 44 8C42 11 39 11 37 9C36 13 36 17 40 20Z', '#e8795a', 2)
+    + ln('M18 20V14M30 20V14', 2.6)
+    + p('M6 29C6 21 14 17 24 17C34 17 42 21 42 29C42 36 34 41 24 41C14 41 6 36 6 29Z', '#c8402f')
+    + hl('M10 28C10 23 15 20 21 19.5C16 22 13.5 25 13.5 30Z', '#f08a68', 0.9)
+    + p('M16 9L24 15L32 9C31 14 28 17 24 17C20 17 17 14 16 9Z', '#f2c14e', 1.8)
+    + c(18, 13, 3.6, '#ffe066', 1.8) + c(30, 13, 3.6, '#ffe066', 1.8) + dot(18.5, 13.5, 1.4) + dot(29.5, 13.5, 1.4)
+    + ln('M13.5 9L21 12M34.5 9L27 12', 2.2)
+    + ln('M18 32C21 29.5 27 29.5 30 32', 2),
   lantern: glowDot(24, 28, 20, '#ffcf7a', 0.45)
     + `<path d="M17 14C17 5 31 5 31 14" fill="none" stroke="${INK}" stroke-width="2.6"/>`
     + p('M14 14H34L31 18H17Z', '#3a3038') + rect(16, 18, 16, 19, 3, '#ffe6a8')
@@ -340,9 +381,12 @@ export const has = (id) => id in BODY;
 
 // The lighthouse itself, drawn large for the lighthouse panel. Its look follows the upgrade level.
 export function lighthouseArt(level, lit) {
+  // Lv1 is a squat tower of bare, weathered stone; Lv2 is repainted red and white; Lv3 wears jade tiles and gold.
   const faded = level === 1;
-  const white = faded ? '#ddd4c2' : '#f8f2e6';
-  const red = faded ? '#b0685a' : '#d4452f';
+  const white = faded ? '#cfc8b8' : '#f8f2e6';
+  const red = faded ? '#b9b09e' : '#d4452f';
+  const roof = level >= 3 ? '#3c8f7a' : faded ? '#8a6a4e' : '#d4452f';
+  const size = [0, 0.74, 0.88, 1][level] || 1;
   const glow = lit ? 1 : 0.25;
   const beams = `<path d="M60 34L-10 12V60Z" fill="#ffe08a" opacity="${0.55 * glow}" stroke="none"/><path d="M60 34L130 12V60Z" fill="#ffe08a" opacity="${0.55 * glow}" stroke="none"/>`;
   const cracks = faded
@@ -350,15 +394,19 @@ export function lighthouseArt(level, lit) {
       + hl('M44 150C47 146 52 147 53 152C50 156 45 155 44 150Z', '#a8a08e', 0.7) + hl('M66 84C69 81 73 83 73 87C70 90 67 89 66 84Z', '#a8a08e', 0.7)
     : '';
   const trim = level >= 3
-    ? ln('M45.2 96H74.8M41.4 140H78.6', 3.2, '#e0b04a')
-      + [34, 86].map((x) => p(`M${x} 62V84L${x + 4} 80L${x + 8} 84V62Z`, '#d4452f', 1.6)).join('')
+    ? ln('M46.7 82H73.3M45.3 102H74.7M44 122H76M42.7 142H77.3M41.3 162H78.7', 2.6, '#e0b04a')
+      + p('M34 100C44 96 52 96 60 96C68 96 76 96 86 100L82 106H38Z', '#3c8f7a', 2)
+      + p('M30 142C42 137 52 137 60 137C68 137 78 137 90 142L86 148H34Z', '#3c8f7a', 2)
+      + [34, 86].map((x) => p(`M${x - 4} 62V84L${x} 80L${x + 4} 84V62Z`, '#d4452f', 1.6)).join('')
+      + c(60, 3, 3.4, '#e0b04a', 1.8)
       + sparkle(96, 20, 5, '#fff7c8') + sparkle(22, 26, 4, '#fff7c8') + sparkle(100, 70, 3, '#fff7c8')
     : '';
   const fresh = level >= 2 ? hl('M51 66C49 100 46 140 44 176L50 176C52 140 54 100 55 66Z', '#ffffff', 0.5) : '';
   return `<svg class="lh-art" viewBox="0 0 120 200" xmlns="http://www.w3.org/2000/svg"><g fill="none" stroke="${INK}" stroke-width="2.6" stroke-linejoin="round" stroke-linecap="round">
+    ${p('M28 184C40 176 80 176 92 184V194H28Z', '#8cbc62')}
+    <g transform="translate(60 188) scale(${size}) translate(-60 -188)">
     <circle cx="60" cy="34" r="30" fill="#ffd27a" opacity="${0.4 * glow}" stroke="none"/>
     ${beams}
-    ${p('M28 184C40 176 80 176 92 184V194H28Z', '#8cbc62')}
     ${p('M36 178H84V188H36Z', '#a39d92')}
     ${p('M48 62H72L80 178H40Z', white)}
     ${p('M46.7 82H73.3L74.7 102H45.3Z', red, 1.8)}
@@ -374,8 +422,9 @@ export function lighthouseArt(level, lit) {
     ${p('M50 22H70V54H50Z', lit ? '#ffe9a8' : '#cfd3d6')}
     ${ln('M56.5 22V54M63.5 22V54', 1.6)}
     <circle cx="60" cy="38" r="6" fill="${lit ? '#fff7dc' : '#9aa0a6'}" stroke-width="1.8"/>
-    ${p('M44 22C50 18 56 10 60 4C64 10 70 18 76 22Z', red)}
+    ${p('M44 22C50 18 56 10 60 4C64 10 70 18 76 22Z', roof)}
     ${ln('M60 4V0', 2.2)}
     ${trim}
+    </g>
   </g></svg>`;
 }

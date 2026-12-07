@@ -3,21 +3,32 @@ import { smoothstep, clamp } from '../util.js';
 import { glowMats } from './props.js';
 
 // clock: 0..1 over a day. Keyframes interpolate sky, light and fog.
+// The look is a painted summer: a deep clean blue overhead, a pale turquoise horizon, and shadows
+// that stay light and cool (amb = sky fill from above, gnd = bounce from below) rather than going brown.
 const KEYS = [
-  { t: 0.18, top: '#2e3a6e', hor: '#f0a29a', sun: '#ffb08a', si: 1.3, amb: '#8a7fb0', ai: 0.6, fog: '#d9a8a8' },
-  { t: 0.235, top: '#4f8ad6', hor: '#fbdcb8', sun: '#ffdcae', si: 2.3, amb: '#b4bfe2', ai: 0.85, fog: '#e6dcd6' },
-  { t: 0.3, top: '#4f96e0', hor: '#f4e6d0', sun: '#ffe6c0', si: 2.6, amb: '#b9c8e6', ai: 0.9, fog: '#dce6ea' },
-  { t: 0.5, top: '#3f8ee0', hor: '#d2e9f6', sun: '#fff5e4', si: 2.8, amb: '#c8daf0', ai: 0.95, fog: '#d3e5ef' },
-  { t: 0.68, top: '#4f82d0', hor: '#f6d6a6', sun: '#ffd096', si: 2.3, amb: '#c4b9d6', ai: 0.85, fog: '#e6d8c0' },
-  { t: 0.77, top: '#2c3470', hor: '#f08a5c', sun: '#ff8a4e', si: 1.4, amb: '#9a7aa8', ai: 0.65, fog: '#c48878' },
-  { t: 0.85, top: '#0c1232', hor: '#2b3160', sun: '#a9bcff', si: 0.55, amb: '#4a5a98', ai: 0.6, fog: '#1f2650' },
-  { t: 1.0, top: '#0a0f2c', hor: '#262c58', sun: '#a9bcff', si: 0.5, amb: '#4a5a98', ai: 0.6, fog: '#1c2349' },
+  { t: 0.18, top: '#34428a', hor: '#f6aa9c', sun: '#ffb08a', si: 1.3, amb: '#a094c8', gnd: '#6c6282', ai: 0.8, fog: '#dcaeb0' },
+  { t: 0.235, top: '#3c86e2', hor: '#fbe2be', sun: '#ffdcae', si: 2.1, amb: '#c2ccf0', gnd: '#8e93ac', ai: 1.05, fog: '#e2e0de' },
+  { t: 0.3, top: '#2b86ea', hor: '#d2f0f2', sun: '#fff0d2', si: 2.4, amb: '#c6d8f6', gnd: '#93a2ba', ai: 1.15, fog: '#cfecf3' },
+  { t: 0.5, top: '#1c7ce8', hor: '#b9eaf5', sun: '#fff8ea', si: 2.5, amb: '#d0e2fa', gnd: '#98aac0', ai: 1.2, fog: '#c4e8f5' },
+  { t: 0.68, top: '#3a7cd8', hor: '#f9daa8', sun: '#ffd096', si: 2.15, amb: '#ccc2e2', gnd: '#9a909e', ai: 1.05, fog: '#e8dcc4' },
+  { t: 0.77, top: '#2c347c', hor: '#f68c5c', sun: '#ff9a5e', si: 1.5, amb: '#b89cc8', gnd: '#7c6888', ai: 0.95, fog: '#c88c7e' },
+  { t: 0.85, top: '#0c1232', hor: '#2b3160', sun: '#a9bcff', si: 0.55, amb: '#4a5a98', gnd: '#2c3252', ai: 0.62, fog: '#1f2650' },
+  { t: 1.0, top: '#0a0f2c', hor: '#262c58', sun: '#a9bcff', si: 0.5, amb: '#4a5a98', gnd: '#2c3252', ai: 0.62, fog: '#1c2349' },
 ];
-const parsed = KEYS.map((k) => ({
-  ...k,
-  top: new THREE.Color(k.top), hor: new THREE.Color(k.hor), sun: new THREE.Color(k.sun),
-  amb: new THREE.Color(k.amb), fog: new THREE.Color(k.fog),
-}));
+const COLS = ['top', 'hor', 'sun', 'amb', 'gnd', 'fog'];
+const parsed = KEYS.map((k) => {
+  const out = { ...k };
+  for (const c of COLS) out[c] = new THREE.Color(k[c]);
+  return out;
+});
+
+const EXPOSURE = 1.0;
+const WHITE = new THREE.Color('#ffffff');
+// Clear tropical shallows over the sand, a strong blue where the bottom drops away.
+const SHALLOW = new THREE.Color('#58e0cf');
+const DEEP = new THREE.Color('#2478c6');
+const SHALLOW_NIGHT = new THREE.Color('#1a4763');
+const DEEP_NIGHT = new THREE.Color('#07142e');
 
 function sample(clock) {
   const c = clamp(clock, parsed[0].t, 1);
@@ -27,7 +38,7 @@ function sample(clock) {
   const b = parsed[i + 1];
   const f = clamp((c - a.t) / (b.t - a.t), 0, 1);
   const out = {};
-  for (const k of ['top', 'hor', 'sun', 'amb', 'fog']) out[k] = a[k].clone().lerp(b[k], f);
+  for (const k of COLS) out[k] = a[k].clone().lerp(b[k], f);
   out.si = a.si + (b.si - a.si) * f;
   out.ai = a.ai + (b.ai - a.ai) * f;
   return out;
@@ -42,7 +53,7 @@ export function createEnvironment(scene, renderer) {
   sun.shadow.bias = -0.0006;
   sun.shadow.normalBias = 0.03;
   scene.add(sun, sun.target);
-  const hemi = new THREE.HemisphereLight('#c8daf0', '#6b5a40', 0.9);
+  const hemi = new THREE.HemisphereLight('#d0e2fa', '#98aac0', 1.2);
   scene.add(hemi);
   scene.fog = new THREE.FogExp2('#d3e5ef', 0.0065);
 
@@ -51,6 +62,8 @@ export function createEnvironment(scene, renderer) {
 
   return {
     sun, hemi, sunDir, night: 0,
+    // The colour of the light right now, for whatever wants to pick it up (the clouds do).
+    tint: new THREE.Color('#ffffff'),
     update(clock, world, cameraPos, time) {
       const s = sample(clock);
       const night = smoothstep(0.74, 0.86, clock);
@@ -66,14 +79,17 @@ export function createEnvironment(scene, renderer) {
       sun.color.copy(s.sun);
       sun.intensity = s.si;
       hemi.color.copy(s.amb);
+      hemi.groundColor.copy(s.gnd);
       hemi.intensity = s.ai;
       scene.fog.color.copy(s.fog);
-      scene.fog.density = 0.0055 + night * 0.004;
-      renderer.toneMappingExposure = 1.0 + night * 0.25;
+      scene.fog.density = 0.005 + night * 0.0045;
+      renderer.toneMappingExposure = EXPOSURE + night * 0.25;
+      this.tint.copy(s.sun).lerp(s.hor, 0.35);
 
       const sky = world.sky.uniforms;
       sky.uTop.value.copy(s.top);
-      sky.uHorizon.value.copy(s.hor).lerp(s.fog, 0.35);
+      sky.uHorizon.value.copy(s.hor).lerp(s.fog, 0.2);
+      sky.uCloud.value.copy(this.tint).lerp(WHITE, 0.55).multiplyScalar(1 - night * 0.8);
       sky.uSunDir.value.copy(sunDir);
       sky.uSunColor.value.copy(s.sun).multiplyScalar(1 - night);
       sky.uMoonDir.value.copy(moonDir);
@@ -86,10 +102,10 @@ export function createEnvironment(scene, renderer) {
       w.uSunDir.value.copy(lightDir);
       w.uSunColor.value.copy(s.sun).multiplyScalar(0.8);
       // The far sea fades toward the sky's blue rather than the warm haze, and keeps its colour further out.
-      w.uFogColor.value.copy(s.fog).lerp(s.top, 0.4);
-      w.uFogDensity.value = scene.fog.density * 0.7;
-      w.uShallow.value.set('#5fd0c6').lerp(new THREE.Color('#1f4f6e'), night * 0.85);
-      w.uDeep.value.set('#1d5f8a').lerp(new THREE.Color('#07142e'), night * 0.9);
+      w.uFogColor.value.copy(s.hor).lerp(s.top, 0.22);
+      w.uFogDensity.value = scene.fog.density * 0.95;
+      w.uShallow.value.copy(SHALLOW).lerp(SHALLOW_NIGHT, night * 0.93);
+      w.uDeep.value.copy(DEEP).lerp(DEEP_NIGHT, night * 0.9);
       w.uFoam.value.setScalar(1 - night * 0.7);
       w.uNight.value = night;
 

@@ -35,10 +35,13 @@ export class Player {
     return false;
   }
 
-  attack() {
+  // A swing of the lantern, or of the hatchet when she is at a tree.
+  attack(chop = false) {
     if (this.cooldown > 0) return false;
-    this.cooldown = this.game.params.hitCooldown;
+    this.cooldown = chop ? 0.42 : this.game.params.hitCooldown;
     this.swingT = 0.35;
+    this.chopping = chop;
+    this.axeT = chop ? 0.9 : 0;
     return true;
   }
 
@@ -102,6 +105,13 @@ export class Player {
       m.armR.rotation.z = damp(m.armR.rotation.z, 0, 12, dt);
     }
     m.lantern.rotation.x = -m.armR.rotation.x * 0.8;
+    // The hatchet stays out between blows and goes away a moment after the last one.
+    this.axeT = Math.max(0, (this.axeT || 0) - dt);
+    const axe = this.axeT > 0;
+    if (m.axe.visible !== axe) {
+      m.axe.visible = axe;
+      for (const c of m.lanternParts) c.visible = !axe;
+    }
     m.headG.rotation.y = Math.sin(this.walkT * 0.21) * 0.08;
     m.headG.rotation.z = Math.sin(this.walkT) * 0.03 * sw;
     m.scarfTail.rotation.x = -0.25 - sw * 0.7 + Math.sin(this.walkT * 0.9) * 0.12;

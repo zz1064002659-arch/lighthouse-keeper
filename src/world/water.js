@@ -53,14 +53,34 @@ float baseH(vec2 p) {
 void main() {
   float h = baseH(vWorld.xz);
   float depth = uLevel - h;
-  vec3 col = mix(uShallow, uDeep, smoothstep(0.0, 4.5, depth));
+  // Glass-clear aqua over the sand, deepening through turquoise to a strong blue past the flats.
+  vec3 col = mix(uShallow, uDeep, smoothstep(0.2, 5.0, depth));
+  col = mix(col, uShallow * 1.06 + vec3(0.05, 0.07, 0.04), smoothstep(1.5, 0.15, depth) * 0.4);
+  vec2 p = vWorld.xz;
+  // A net of light on the sandy bottom where the water is shallow.
+  float ca = sin(p.x * 2.1 + uTime * 1.1 + sin(p.y * 1.3 + uTime * 0.9) * 1.4) * sin(p.y * 2.4 - uTime * 0.9 + sin(p.x * 1.7 - uTime * 0.7) * 1.4);
+  float net = smoothstep(0.16, 0.0, abs(ca));
+  col += vec3(0.85, 1.0, 0.9) * net * smoothstep(1.7, 0.2, depth) * smoothstep(0.02, 0.2, depth) * 0.09 * (1.0 - uNight);
+
   vec3 n = normalize(cross(dFdx(vWorld), dFdy(vWorld)));
   if (n.y < 0.0) n = -n;
+  // Small ripples riding the swell: they break the sky's reflection up and make the sun glitter.
+  // Five wave trains on unrelated headings over a slow warp, so no grid shows in the highlights.
+  vec2 q = p + 0.7 * vec2(sin(p.y * 0.31 + uTime * 0.3), sin(p.x * 0.27 - uTime * 0.25));
+  vec2 rip = vec2(0.92, 0.39) * cos(dot(q, vec2(0.92, 0.39)) * 1.3 + uTime * 1.2) * 0.5
+           + vec2(-0.45, 0.89) * cos(dot(q, vec2(-0.45, 0.89)) * 2.3 + uTime * 1.7) * 0.4
+           + vec2(0.31, -0.95) * cos(dot(q, vec2(0.31, -0.95)) * 3.7 + uTime * 2.3) * 0.3
+           + vec2(-0.86, -0.5) * cos(dot(q, vec2(-0.86, -0.5)) * 5.9 + uTime * 2.9) * 0.22
+           + vec2(0.7, 0.71) * cos(dot(q, vec2(0.7, 0.71)) * 8.3 - uTime * 3.4) * 0.15;
+  float calm = smoothstep(260.0, 40.0, length(vWorld - cameraPosition));
+  n = normalize(n + vec3(rip.x, 0.0, rip.y) * 0.05 * calm);
   vec3 v = normalize(cameraPosition - vWorld);
   float fres = pow(1.0 - max(dot(n, v), 0.0), 3.0);
-  col = mix(col, uSky, fres * 0.55);
+  col = mix(col, uSky, fres * 0.62);
   vec3 hv = normalize(uSunDir + v);
-  col += uSunColor * pow(max(dot(n, hv), 0.0), 90.0) * 1.2;
+  float nh = max(dot(n, hv), 0.0);
+  // Moonlight lays a soft path on the water rather than a white sheet.
+  col += uSunColor * (pow(nh, 260.0) * 2.4 + pow(nh, 36.0) * 0.16) * (1.0 - uNight * 0.72);
 
   float reach = 0.34 + 0.12 * uWave;
   float f = smoothstep(reach, 0.0, depth);
@@ -77,9 +97,9 @@ void main() {
   float along = dot(rel, bd);
   float side = abs(rel.x * bd.y - rel.y * bd.x);
   float beam = uBeam * step(0.0, along) * smoothstep(along * 0.12 + 1.2, 0.0, side) * smoothstep(70.0, 10.0, along);
-  col += vec3(1.0, 0.86, 0.55) * beam * 0.55;
+  col += vec3(1.0, 0.86, 0.55) * beam * 0.3;
 
-  float alpha = clamp(0.5 + depth * 0.4, 0.5, 0.96);
+  float alpha = clamp(0.36 + depth * 0.46, 0.36, 0.96);
   float dist = length(vWorld - cameraPosition);
   float fogF = 1.0 - exp(-uFogDensity * uFogDensity * dist * dist);
   col = mix(col, uFogColor, fogF);

@@ -41,6 +41,23 @@ export class TideSystem {
     this.items = [];
   }
 
+  // The morning tide is still on its way in: a small batch lies between the waterline and the high
+  // mark, and goes under piece by piece as the sea climbs toward noon.
+  spawnMorning() {
+    const g = this.game;
+    const st = g.state;
+    this.clear();
+    const big = isBigTideDay(st.day);
+    const high = g.tideLevels(st.day).high;
+    const low = TIDE.morningLevel[big ? 'spring' : 'neap'] + 0.12;
+    let count = TIDE.morningCount + (st.lhLevel - 1) * TIDE.morningPerLevel;
+    if (st.tools.net) count = Math.round(count * TIDE.netMult);
+    const weights = TIDE_WEIGHTS[st.lhLevel];
+    for (let i = 0; i < count; i++) {
+      this.placeAt('item', pickWeighted(weights), this.rollQuality(false), beachPoint(rand(0, Math.PI * 2), Math.random(), low, high));
+    }
+  }
+
   // What the evening ebb leaves behind. How much: yesterday's favour. How rare: the lighthouse level.
   spawnEbb() {
     const g = this.game;

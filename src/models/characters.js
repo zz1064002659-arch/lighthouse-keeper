@@ -145,8 +145,19 @@ export function makePlayerModel() {
   light.position.set(0, -0.2, 0);
   lantern.add(light);
 
+  // A hatchet for the island's trees. It takes the lantern's place in her hand only while she is chopping.
+  const axe = new THREE.Group();
+  axe.position.set(0.085, -0.4, 0.02);
+  axe.rotation.x = -0.3;
+  armR.add(axe);
+  part(new THREE.CylinderGeometry(0.02, 0.026, 0.56, 8), smooth('#a8743e'), 0, 0, 0.2, axe).rotation.x = Math.PI / 2;
+  part(new THREE.BoxGeometry(0.05, 0.2, 0.13), iron, 0, -0.06, 0.42, axe);
+  part(new THREE.BoxGeometry(0.024, 0.05, 0.17), smooth('#dfe6ea', { metalness: 0.5, roughness: 0.3 }), 0, -0.175, 0.42, axe);
+  axe.visible = false;
+  const lanternParts = lantern.children.filter((c) => c.isMesh);
+
   addOutline(root, 0.016);
-  return { root, body, armL, armR, legL, legR, headG, lantern, paperMat, light, face, scarfTail };
+  return { root, body, armL, armR, legL, legR, headG, lantern, lanternParts, axe, paperMat, light, face, scarfTail };
 }
 
 // A shichirin brazier that woke up one day and decided to follow you around.
@@ -340,41 +351,233 @@ export function makeRobotModel() {
   return { root, tip };
 }
 
-// Lamp-oil thieves: drops of deep-sea dark that only know hunger.
-export function makeRaiderModel() {
+// ---------- night raiders: the sea's own rank and file ----------
+const V3 = (x, y, z) => new THREE.Vector3(x, y, z);
+const whisker = (pts, r, mat, parent) => {
+  const m = mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts), 14, r, 6), mat, 0, 0, 0, parent);
+  m.userData.noOutline = true;
+  return m;
+};
+
+// Shell that still reads in the dark: a faint ember of its own colour, and a white flash when struck.
+function shellMats(defs) {
+  const mats = defs.map(([color, glowColor, opts]) => smooth(color, { roughness: 0.42, emissive: glowColor, emissiveIntensity: 0.32, ...opts }));
+  const rest = mats.map((m) => m.emissive.clone());
+  let lit = false;
+  return {
+    mats,
+    flash(on) {
+      if (on === lit) return;
+      lit = on;
+      mats.forEach((m, i) => {
+        m.emissive.copy(on ? WHITE_HOT : rest[i]);
+        m.emissiveIntensity = on ? 1.6 : 0.32;
+      });
+    },
+  };
+}
+const WHITE_HOT = new THREE.Color('#ffffff');
+
+function glareEye(parent, x, y, z, r, side) {
+  const eyeMat = new THREE.MeshStandardMaterial({ color: '#fff3a8', emissive: '#ffc82e', emissiveIntensity: 2.6 });
+  const e = part(S(r, 14, 10), eyeMat, x, y, z, parent);
+  e.userData.noOutline = true;
+  e.castShadow = false;
+  const pupil = part(S(r * 0.45, 8, 6), new THREE.MeshBasicMaterial({ color: '#20101a' }), 0, -r * 0.05, r * 0.72, e);
+  pupil.castShadow = false;
+  // A slanted lid makes the scowl.
+  const lid = part(new THREE.BoxGeometry(r * 2.5, r * 0.8, r * 1.6), new THREE.MeshBasicMaterial({ color: '#3a1410' }), -side * r * 0.1, r * 0.82, r * 0.35, e);
+  lid.rotation.z = side * 0.5;
+  lid.castShadow = false;
+  return e;
+}
+
+function tridentHead(mat) {
+  const g = new THREE.Group();
+  part(new THREE.CylinderGeometry(0.02, 0.02, 0.36, 6), mat, 0, 0, 0, g).rotation.z = Math.PI / 2;
+  for (const x of [-0.17, 0, 0.17]) part(new THREE.ConeGeometry(0.04, x ? 0.26 : 0.36, 8), mat, x, x ? 0.14 : 0.19, 0, g);
+  return g;
+}
+
+// 虾兵: a shrimp soldier standing on its curled tail, spear in claw.
+export function makeShrimpSoldier() {
   const root = new THREE.Group();
   const body = new THREE.Group();
   root.add(body);
-  const mat = new THREE.MeshStandardMaterial({ color: '#1a1630', roughness: 0.3, emissive: '#2a1f55', emissiveIntensity: 0.5, transparent: true, opacity: 0.93 });
-  const geo = new THREE.SphereGeometry(0.5, 28, 20);
-  const p = geo.attributes.position;
-  for (let i = 0; i < p.count; i++) {
-    const y = p.getY(i);
-    const k = y > 0 ? 1 + y * 0.5 : 1;
-    const w = y > 0 ? 1 - y * 0.75 : 1 + Math.abs(y) * 0.25;
-    p.setXYZ(i, p.getX(i) * w, y * k, p.getZ(i) * w);
+  const shell = shellMats([['#e2533a', '#6a1608'], ['#f79a78', '#6a2410'], ['#ffe2c8', '#5a3020'], ['#38323a', '#18141c', { metalness: 0.5, roughness: 0.4 }]]);
+  const [red, pale, belly, iron] = shell.mats;
+  const gold = smooth('#f0c45a', { metalness: 0.55, roughness: 0.3, emissive: '#6a4a10', emissiveIntensity: 0.4 });
+  // Tail fan up front, then the body arching back and up to the head.
+  const spine = [[0.16, 0.34, 0.1], [0.2, 0.12, 0.14], [0.34, -0.05, 0.18], [0.54, -0.13, 0.21], [0.76, -0.11, 0.235], [0.98, -0.02, 0.25]];
+  spine.forEach(([y, z, r], i) => {
+    part(S(r, 16, 12), i % 2 ? pale : red, 0, y, z, body, 0.92, 0.82, 1);
+    if (i > 1) part(S(r * 0.8, 12, 10), belly, 0, y - 0.02, z + r * 0.42, body, 0.8, 0.75, 0.7).userData.noOutline = true;
+  });
+  for (const a of [-0.55, 0, 0.55]) {
+    const fin = part(new THREE.SphereGeometry(0.13, 12, 8), red, Math.sin(a) * 0.13, 0.15, 0.42 + Math.cos(a) * 0.08, body, 0.7, 0.22, 1.2);
+    fin.rotation.y = a;
   }
-  geo.computeVertexNormals();
-  const blob = mesh(geo, mat, 0, 0.55, 0, body);
-  const tuft = part(new THREE.ConeGeometry(0.07, 0.3, 10), mat, 0.05, 0.62, 0, blob);
-  tuft.rotation.z = -0.5;
-  const drips = [];
-  for (let i = 0; i < 6; i++) {
-    const a = (i / 6) * Math.PI * 2;
-    const d = part(lathe([[0.001, -0.3], [0.05, -0.2], [0.11, 0.0], [0.12, 0.12], [0.001, 0.2]], 12), mat, Math.cos(a) * 0.34, 0.2, Math.sin(a) * 0.34, body);
-    drips.push(d);
-  }
-  const eyeMat = new THREE.MeshStandardMaterial({ color: '#fff0a0', emissive: '#ffcc33', emissiveIntensity: 3 });
+  const head = new THREE.Group();
+  head.position.set(0, 1.18, 0.1);
+  body.add(head);
+  part(S(0.25, 20, 14), red, 0, 0, 0, head, 0.95, 0.9, 1.15);
+  const horn = part(new THREE.ConeGeometry(0.05, 0.42, 8), pale, 0, 0.12, 0.36, head);
+  horn.rotation.x = 1.25;
+  // Iron pot helmet with a gold crescent.
+  part(new THREE.SphereGeometry(0.27, 18, 10, 0, Math.PI * 2, 0, Math.PI * 0.46), iron, 0, 0.03, -0.02, head, 1, 0.9, 1.1);
+  part(new THREE.TorusGeometry(0.265, 0.025, 6, 22), gold, 0, 0.06, -0.02, head, 1, 1.1, 1).rotation.x = Math.PI / 2;
+  const crest = part(new THREE.TorusGeometry(0.15, 0.028, 6, 16, Math.PI), gold, 0, 0.27, 0.1, head);
+  crest.rotation.x = -0.2;
+  crest.rotation.z = Math.PI;
+  crest.position.y = 0.4;
+  const eyes = [];
   for (const s of [-1, 1]) {
-    const e = part(S(0.095, 14, 10), eyeMat, s * 0.17, 0.66, 0.4, body, 1, 0.75, 0.4);
-    e.rotation.z = s * 0.35;
-    e.castShadow = false;
-    part(S(0.035, 8, 6), new THREE.MeshBasicMaterial({ color: '#1a1020' }), 0, -0.01, 0.07, e).castShadow = false;
+    part(new THREE.CylinderGeometry(0.022, 0.03, 0.14, 6), red, s * 0.13, -0.03, 0.24, head).rotation.x = 1.1;
+    eyes.push(glareEye(head, s * 0.14, 0.0, 0.31, 0.075, s));
   }
-  const mouth = part(S(0.07, 12, 8), new THREE.MeshBasicMaterial({ color: '#0c0818' }), 0, 0.47, 0.47, body, 1.6, 0.5, 0.3);
-  mouth.castShadow = false;
+  const feelers = [-1, 1].map((s) => {
+    const f = new THREE.Group();
+    f.position.set(s * 0.08, 0.02, 0.26);
+    head.add(f);
+    whisker([V3(0, 0, 0), V3(s * 0.16, 0.34, 0.14), V3(s * 0.3, 0.62, -0.2), V3(s * 0.36, 0.5, -0.62)], 0.014, pale, f);
+    return f;
+  });
+  // Swimmerets rowing along the belly.
+  const legs = [];
+  for (let i = 0; i < 4; i++) {
+    for (const s of [-1, 1]) {
+      const l = new THREE.Group();
+      l.position.set(s * 0.1, 0.4 + i * 0.16, 0.06 + i * 0.02);
+      body.add(l);
+      part(new THREE.CapsuleGeometry(0.022, 0.16, 3, 6), pale, 0, -0.02, 0.1, l).rotation.x = 1.25;
+      legs.push(l);
+    }
+  }
+  // Spear arm.
+  const arm = new THREE.Group();
+  arm.position.set(0.2, 0.92, 0.08);
+  body.add(arm);
+  part(new THREE.CapsuleGeometry(0.04, 0.2, 4, 8), red, 0.08, -0.04, 0.1, arm).rotation.set(1.2, 0, -0.5);
+  part(S(0.07, 10, 8), pale, 0.16, -0.08, 0.22, arm);
+  const spear = new THREE.Group();
+  spear.position.set(0.16, -0.08, 0.22);
+  spear.rotation.x = 0.22;
+  arm.add(spear);
+  part(new THREE.CylinderGeometry(0.02, 0.02, 1.7, 6), smooth('#7a5236'), 0, 0.25, 0, spear);
+  const tip = tridentHead(gold);
+  tip.position.y = 1.1;
+  spear.add(tip);
+  const off = part(new THREE.CapsuleGeometry(0.035, 0.16, 4, 8), red, -0.26, 0.86, 0.2, body);
+  off.rotation.set(1.0, 0, 0.6);
   const carry = new THREE.Group();
-  carry.position.set(0, 1.35, 0);
+  carry.position.set(0, 1.85, 0.05);
   root.add(carry);
-  return { root, body, blob, mat, drips, carry };
+  addOutline(root, 0.016);
+  return {
+    root, body, carry, flash: shell.flash,
+    // t: seconds, k: 0..1 how hard it is moving, grab: rummaging through the loot
+    pose(t, k, grab) {
+      body.position.y = Math.abs(Math.sin(t * 7)) * 0.1 * k;
+      body.rotation.x = 0.1 * k + (grab ? Math.sin(t * 22) * 0.1 : 0);
+      body.rotation.z = Math.sin(t * 7) * 0.05 * k;
+      legs.forEach((l, i) => (l.rotation.x = Math.sin(t * 13 + i * 0.9) * 0.55));
+      feelers.forEach((f, i) => (f.rotation.x = Math.sin(t * 3.1 + i * 2) * 0.16 - 0.1 * k));
+      arm.rotation.x = grab ? -0.5 + Math.sin(t * 18) * 0.5 : Math.sin(t * 7) * 0.12 * k;
+      head.rotation.y = Math.sin(t * 1.7) * 0.2;
+    },
+  };
+}
+
+// 蟹将: a crab general, broad as a door, one claw far too big.
+export function makeCrabGeneral() {
+  const root = new THREE.Group();
+  const body = new THREE.Group();
+  root.add(body);
+  const shell = shellMats([['#b9382c', '#5a0f08'], ['#e8795a', '#6a2010'], ['#ffe6cc', '#5a3020'], ['#3c2f5a', '#1a1238', { metalness: 0.35, roughness: 0.4 }]]);
+  const [red, pale, belly, lacquer] = shell.mats;
+  const gold = smooth('#f0c45a', { metalness: 0.55, roughness: 0.3, emissive: '#6a4a10', emissiveIntensity: 0.4 });
+  part(S(0.5, 24, 16), red, 0, 0.72, 0, body, 1.5, 0.62, 1.05);
+  part(S(0.46, 20, 12), belly, 0, 0.62, 0.06, body, 1.4, 0.5, 1).userData.noOutline = true;
+  // Lacquered back plate, like a breastplate worn the wrong way up.
+  part(new THREE.SphereGeometry(0.5, 20, 10, 0, Math.PI * 2, 0, Math.PI * 0.36), lacquer, 0, 0.75, -0.04, body, 1.42, 0.62, 0.98);
+  for (const x of [-0.56, -0.3, 0.3, 0.56]) {
+    const spike = part(new THREE.ConeGeometry(0.06, 0.2, 8), pale, x, 0.9 - Math.abs(x) * 0.16, -0.3, body);
+    spike.rotation.x = -0.7;
+  }
+  for (const x of [-0.42, -0.14, 0.14, 0.42]) part(S(0.035, 8, 6), gold, x, 0.97 - Math.abs(x) * 0.13, 0.2, body).userData.noOutline = true;
+  // Crescent crest: every general needs one.
+  const crest = part(new THREE.TorusGeometry(0.26, 0.04, 8, 20, Math.PI), gold, 0, 1.13, 0.1, body);
+  crest.rotation.z = Math.PI;
+  crest.position.y = 1.36;
+  part(S(0.06, 10, 8), gold, 0, 1.1, 0.1, body);
+  const eyes = [];
+  const stalks = [-1, 1].map((s) => {
+    const st = new THREE.Group();
+    st.position.set(s * 0.2, 0.9, 0.38);
+    body.add(st);
+    part(new THREE.CylinderGeometry(0.03, 0.04, 0.24, 8), red, 0, 0.1, 0, st);
+    eyes.push(glareEye(st, 0, 0.26, 0.02, 0.095, s));
+    return st;
+  });
+  const mouth = part(S(0.09, 12, 8), new THREE.MeshBasicMaterial({ color: '#2a0c0a' }), 0, 0.62, 0.5, body, 1.5, 0.4, 0.4);
+  mouth.castShadow = false;
+  mouth.userData.noOutline = true;
+  // Claws: shoulder -> forearm -> pincer whose lower jaw snaps.
+  const claws = [];
+  for (const s of [-1, 1]) {
+    const big = s > 0 ? 1.35 : 0.95;
+    const sh = new THREE.Group();
+    sh.position.set(s * 0.68, 0.72, 0.22);
+    body.add(sh);
+    part(new THREE.CapsuleGeometry(0.075, 0.26, 4, 10), red, s * 0.12, 0.08, 0.1, sh).rotation.set(0.9, 0, -s * 0.9);
+    part(S(0.09, 10, 8), pale, s * 0.24, 0.2, 0.2, sh);
+    const hand = new THREE.Group();
+    hand.position.set(s * 0.26, 0.26, 0.3);
+    hand.scale.setScalar(big);
+    sh.add(hand);
+    part(S(0.2, 16, 12), red, 0, 0.06, 0.08, hand, 0.8, 1, 1.15);
+    const upper = part(new THREE.ConeGeometry(0.11, 0.36, 10), pale, 0, 0.2, 0.34, hand, 0.8, 1, 1);
+    upper.rotation.x = 1.25;
+    const jaw = new THREE.Group();
+    jaw.position.set(0, -0.02, 0.2);
+    hand.add(jaw);
+    part(new THREE.ConeGeometry(0.08, 0.3, 10), pale, 0, 0, 0.14, jaw, 0.8, 1, 1).rotation.x = 1.75;
+    claws.push({ sh, jaw, s });
+  }
+  // Six walking legs.
+  const legs = [];
+  for (const s of [-1, 1]) {
+    for (let i = 0; i < 3; i++) {
+      const l = new THREE.Group();
+      l.position.set(s * (0.58 + i * 0.04), 0.6, -0.2 + i * 0.2);
+      l.rotation.y = s * (i - 1) * -0.45;
+      body.add(l);
+      part(new THREE.CapsuleGeometry(0.05, 0.3, 4, 8), red, s * 0.18, 0.06, 0, l).rotation.z = s * -1.0;
+      part(new THREE.CapsuleGeometry(0.038, 0.4, 4, 8), pale, s * 0.42, -0.2, 0, l).rotation.z = s * 0.35;
+      legs.push({ l, s, i });
+    }
+  }
+  const carry = new THREE.Group();
+  carry.position.set(0, 1.75, 0.1);
+  root.add(carry);
+  root.scale.setScalar(1.12);
+  addOutline(root, 0.016);
+  return {
+    root, body, carry, flash: shell.flash,
+    pose(t, k, grab) {
+      body.position.y = Math.abs(Math.sin(t * 9)) * 0.06 * k;
+      body.rotation.z = Math.sin(t * 9) * 0.07 * k + (grab ? Math.sin(t * 24) * 0.06 : 0);
+      legs.forEach(({ l, s, i }) => (l.rotation.z = s * Math.sin(t * 11 + i * 2.1 + (s > 0 ? 0 : Math.PI)) * 0.3 * (0.3 + k)));
+      claws.forEach(({ sh, jaw, s }, i) => {
+        jaw.rotation.x = 0.25 + Math.max(0, Math.sin(t * (grab ? 16 : 4) + i * 1.7)) * 0.5;
+        sh.rotation.z = s * (0.1 + Math.sin(t * 2.3 + i) * 0.12) + (grab ? s * 0.25 : 0);
+        sh.rotation.x = grab ? -0.5 + Math.sin(t * 12 + i) * 0.3 : 0;
+      });
+      stalks.forEach((st, i) => (st.rotation.z = Math.sin(t * 2.2 + i * 1.4) * 0.14));
+    },
+  };
+}
+
+export function makeRaiderModel(kind = 'shrimp') {
+  return kind === 'crab' ? makeCrabGeneral() : makeShrimpSoldier();
 }

@@ -156,6 +156,16 @@ export class AudioFX {
         this.noise(0.18, 0.25, 700);
         this.tone(520, 0.15, 'sine', 0.06, 0, false);
         break;
+      case 'chop':
+        this.noise(0.09, 0.22, 1500);
+        this.tone(150 + Math.random() * 30, 0.1, 'triangle', 0.16, 0, false);
+        this.tone(96, 0.14, 'sine', 0.12, 0.02, false);
+        break;
+      case 'timber':
+        this.noise(0.55, 0.1, 2600);
+        this.tone(74, 0.5, 'sine', 0.2, 0.05, false);
+        this.noise(0.3, 0.2, 380);
+        break;
       case 'swing':
         this.noise(0.12, 0.08, 3000);
         break;

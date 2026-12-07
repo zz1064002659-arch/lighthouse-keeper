@@ -23,7 +23,7 @@ export const ITEMS = {
 };
 
 // What Mum left under the lighthouse: enough to repair the lamp, raise the hall and furnish it.
-export const STARTER = { wood: 20, iron: 3, copper: 2, stone: 6, fish: 4, kelp: 3, clam: 3 };
+export const STARTER = { wood: 26, iron: 3, copper: 2, stone: 6, fish: 4, kelp: 3, clam: 3 };
 
 export const HALL = {
   name: '交界食堂',
@@ -31,13 +31,22 @@ export const HALL = {
   desc: '一片给客人坐的木台，加一间能做饭、也能睡觉的小屋。',
 };
 
+// Enlarging the deck: timber only. The hall behind it grows a storey each time.
+export const EXPAND = {
+  2: { name: '扩建 · 二层楼', cost: { wood: 24 }, size: '8 × 6', desc: '木台向东、向南各扩一排；食堂加盖二层和东厢。' },
+  3: { name: '扩建 · 汤屋楼阁', cost: { wood: 45 }, size: '9 × 7', desc: '木台再扩一圈；食堂加盖三层金顶，东厢起楼，烟囱也跟着长高。' },
+};
+
+// Trees on the island can be felled for timber and grow back overnight.
+export const TREE = { hits: 3, woodPerHit: 1, fellBonus: 1, regrowDays: 1 };
+
 // Yesterday's favour turns into extra finds on the next ebb.
 export const favorBonus = (favor) => Math.min(14, Math.round(Math.sqrt(Math.max(0, favor)) * 1.1));
 
 export const TIDE_WEIGHTS = {
-  1: { fish: 3, kelp: 3, clam: 3, wood: 4, iron: 1.1, algae: 1.2 },
-  2: { fish: 2.5, kelp: 2.5, clam: 2.5, wood: 3.5, iron: 1.6, algae: 1.5, shrimp: 3, grape: 2.4 },
-  3: { fish: 2, kelp: 2, clam: 2.5, wood: 3.5, iron: 2, algae: 1.8, shrimp: 2.5, grape: 2, snail: 2.2, moonfish: 2 },
+  1: { fish: 3, kelp: 3, clam: 3, wood: 5.5, iron: 1.1, algae: 1.2 },
+  2: { fish: 2.5, kelp: 2.5, clam: 2.5, wood: 5, iron: 1.6, algae: 1.5, shrimp: 3, grape: 2.4 },
+  3: { fish: 2, kelp: 2, clam: 2.5, wood: 5, iron: 2, algae: 1.8, shrimp: 2.5, grape: 2, snail: 2.2, moonfish: 2 },
 };
 
 export const TIDE = {
@@ -48,6 +57,11 @@ export const TIDE = {
   quality: { normal: [0.17, 0.04], big: [0.3, 0.1] },
   giftChance: 0.4,
   stolenReturnChance: 0.35,
+  // The tide is still on its way in when the hall opens: a small batch lies on the sand until noon.
+  morningCount: 8,
+  morningPerLevel: 1,
+  morningRise: 0.45, // share of the day phase the water takes to reach its high mark
+  morningLevel: { neap: -0.6, spring: -1.0 },
 };
 
 export const RECIPES = {
@@ -147,11 +161,16 @@ export const BUILDINGS = {
   stoneLantern: { name: '石灯笼', cost: { iron: 2 }, atmos: 2, desc: '老派的石灯笼。氛围 +2' },
   pine: { name: '盆栽小松', cost: { wood: 1, kelp: 1 }, atmos: 1, desc: '海风吹不倒的小松。氛围 +1' },
   chime: { name: '风铃架', cost: { iron: 1, clam: 2 }, atmos: 1, desc: '贝壳做的风铃。氛围 +1' },
+  fence: { name: '朱漆栏杆', cost: { wood: 1 }, atmos: 0.5, edge: true, desc: '装在格子的边线上，不占格子。氛围 +0.5' },
+  flowerBox: { name: '花箱', cost: { wood: 2 }, atmos: 1, desc: '一箱岛上的野花。氛围 +1' },
+  andon: { name: '行灯', cost: { wood: 1, algae: 1 }, atmos: 2, desc: '纸糊的落地灯，夜里很暖。氛围 +2' },
+  sakuraPot: { name: '盆栽樱', cost: { wood: 2, clam: 1 }, atmos: 2, desc: '一小株四季都开的樱。氛围 +2' },
 };
+export const BUILD_ORDER = ['table', 'fence', 'flowerBox', 'andon', 'lanternPost', 'stoneLantern', 'pine', 'sakuraPot', 'chime'];
 
 // A day runs: high tide and business -> evening ebb and beachcombing -> night.
 export const PHASES = {
-  day: { name: '白天 · 涨潮营业', dur: 150 },
+  day: { name: '白天 · 满潮营业', morning: '上午 · 潮水渐涨', dur: 150 },
   ebb: { name: '傍晚 · 退潮赶海', dur: 75, springDur: 105 },
   night: { name: '夜晚', dur: 45 },
 };
@@ -164,6 +183,7 @@ export const RESTAURANT = {
   eatTime: 4,
   atmosSpawnBonus: 0.03,
   atmosTipBonus: 0.03,
+  atmosCap: 20,
   specialChance: 0.4,
 };
 
@@ -172,11 +192,15 @@ export const NIGHT = {
   hitCooldown: 0.42,
   radius: 2.5,
   bellRadius: 3.4,
-  raiderHp: 2,
-  raiderSpeed: 1.7,
   fleeSpeed: 2.3,
   grabTime: 2.6,
+  // Shrimp soldiers are quick and brittle; a crab general shrugs off the first blows and goes for the furniture.
+  kinds: {
+    shrimp: { name: '虾兵', hp: 2, speed: 1.75, coins: [2, 5], furniture: 0.5 },
+    crab: { name: '蟹将', hp: 4, speed: 1.2, coins: [5, 9], furniture: 0.85 },
+  },
 };
+export const RAIDERS = '虾兵蟹将';
 
 export const isBigTideDay = (day) => day % 3 === 2;
 export const isMerchantDay = (day) => day % 3 === 0;

@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { smooth, mesh, addOutline } from '../util.js';
-import { DECK, LIGHTHOUSE_POS, heightAt } from './terrain.js';
+import { DECK_HOME, LIGHTHOUSE_POS, heightAt } from './terrain.js';
 
 const box = (w, h, d) => new THREE.BoxGeometry(w, h, d);
 
@@ -10,7 +10,7 @@ function put(geo, mat, x, y, z, parent) {
 
 // What Mum left at the foot of the tower: a sea chest, the building materials, and a sleeping stove.
 export function makeStash() {
-  const toDeck = new THREE.Vector3(DECK.cx - LIGHTHOUSE_POS.x, 0, DECK.cz - LIGHTHOUSE_POS.z).normalize();
+  const toDeck = new THREE.Vector3(DECK_HOME.x - LIGHTHOUSE_POS.x, 0, DECK_HOME.z - LIGHTHOUSE_POS.z).normalize();
   const a = Math.atan2(toDeck.x, toDeck.z) + 1.0;
   const pos = new THREE.Vector3(LIGHTHOUSE_POS.x + Math.sin(a) * 4.5, 0, LIGHTHOUSE_POS.z + Math.cos(a) * 4.5);
   pos.y = heightAt(pos.x, pos.z);

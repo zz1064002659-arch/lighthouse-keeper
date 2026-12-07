@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import {
-  ITEMS, RECIPES, LIGHTHOUSE, BUILDINGS, TREASURES, TOKENS, TOOLS, MERCHANT_GOODS, PHASES, HALL,
+  ITEMS, RECIPES, LIGHTHOUSE, BUILDINGS, BUILD_ORDER, EXPAND, RAIDERS, RESTAURANT, TREASURES, TOKENS, TOOLS, MERCHANT_GOODS, PHASES, HALL,
   isBigTideDay, isMerchantDay, favorBonus,
 } from '../data.js';
 import { itemCount, dishCount, canAfford } from '../state.js';
@@ -16,7 +16,11 @@ const h = (html) => {
 
 const ITEM_ORDER = ['fish', 'kelp', 'clam', 'shrimp', 'grape', 'snail', 'moonfish', 'wood', 'iron', 'copper', 'stone', 'algae'];
 const GOOD_ICON = { oil: 'barrel', wood: 'wood', iron: 'iron', bell: 'tool_bell' };
-const BUILD_TINT = { table: '#f0d9b8', lanternPost: '#ffd6c8', stoneLantern: '#e2e0d8', pine: '#d4e8cc', chime: '#d6ecf8' };
+const BUILD_TINT = {
+  table: '#f0d9b8', lanternPost: '#ffd6c8', stoneLantern: '#e2e0d8', pine: '#d4e8cc', chime: '#d6ecf8',
+  fence: '#ffd9cc', flowerBox: '#dff0d0', andon: '#fff0c8', sakuraPot: '#ffe0ea',
+};
+const fmt = (n) => `${Math.round(n * 10) / 10}`;
 const BANNER_ICON = { big: 'tide_spring', human: 'coin', gift: 'q1', special: 'q2', favor: 'favor', ebb: 'tide_neap' };
 const SPEAKERS = {
   炭炭: { who: 'spirit', portrait: 'spirit', blip: 880 },
@@ -84,7 +88,7 @@ export class UI {
         </div>
         <div class="keys" id="h-keys">
           <div><b>WASD</b>移动<b>Shift</b>跑<b>拖动</b>视角<b>滚轮</b>缩放</div>
-          <div><b>E</b>互动<b>C</b>做菜<b>B</b>建造<b>Esc</b>暂停</div>
+          <div><b>E</b>互动<b>空格</b>砍树<b>C</b>做菜<b>B</b>建造<b>Esc</b>暂停</div>
         </div>
         <div class="card inv interactive" id="h-inv"></div>
         <div class="prompt" id="h-prompt"></div>
@@ -141,7 +145,7 @@ export class UI {
         ${hasSave ? `<button class="primary" data-act="continue">继续（第 ${saveDay} 天）</button>` : ''}
         <button class="${hasSave ? '' : 'primary'}" data-act="newgame">${hasSave ? '重新开始' : '开始'}</button>
       </div>
-      <div class="help"><b>WASD</b>移动<b>拖动</b>转视角<b>E</b>互动<b>C</b>做菜<b>B</b>建造<b>空格</b>守夜挥灯</div>
+      <div class="help"><b>WASD</b>移动<b>拖动</b>转视角<b>E</b>互动<b>C</b>做菜<b>B</b>建造<b>空格</b>砍树 · 守夜挥灯</div>
       <div class="credit">一个 3D 模拟经营原型</div>
     </div>`);
     this.titleEl = el;
@@ -204,6 +208,7 @@ export class UI {
     const tags = [];
     if (isMerchantDay(st.day)) tags.push('<span class="tag merchant">商船</span>');
     let phaseName = g.tutorial.phaseName() || PHASES[st.phase]?.name || '';
+    if (st.phase === 'day' && g.morning && !g.tutorial.day1) phaseName = PHASES.day.morning;
     if (st.phase === 'night' && g.night.mode === 'raid') phaseName = '夜晚 · 守夜';
     this.setHTML('h-phase', `${phaseName} ${tags.join('')}`);
     const pic = st.phase === 'night' ? 'ph_night' : st.phase === 'ebb' ? 'ph_dusk' : g.clockVal < 0.34 ? 'ph_morning' : 'ph_day';
@@ -215,7 +220,10 @@ export class UI {
     const big = isBigTideDay(st.day);
     const level = g.waterLevel;
     const prev = this._tidePrev ?? level;
-    if (Math.abs(level - prev) > 0.0004) this._tideDir = level > prev ? 1 : -1;
+    // A jump (a new day's dawn level) says nothing about which way the water is going.
+    if (g.morning) this._tideDir = 1;
+    else if (Math.abs(level - prev) > 0.2) this._tideDir = 0;
+    else if (Math.abs(level - prev) > 0.0004) this._tideDir = level > prev ? 1 : -1;
     else if (!g.waterAnim) this._tideDir = 0;
     this._tidePrev = level;
     const pct = tidePct(level);
@@ -224,7 +232,10 @@ export class UI {
     this.setHTML('h-tideic', icon(big ? 'tide_spring' : 'tide_neap'));
     this.setHTML('h-tidename', big ? '大潮' : '小潮');
     const dir = this._tideDir > 0 ? '涨潮中' : this._tideDir < 0 ? '退潮中' : pct > 60 ? '满潮' : '低潮';
-    this.setHTML('h-tidedir', big && this._tideDir < 0 ? '退潮中 · 远滩露出来了' : big && pct > 90 ? '满潮 · 沙滩被淹没' : dir);
+    this.setHTML(
+      'h-tidedir',
+      g.morning && this._tideDir > 0 ? '涨潮中 · 趁早去沙滩捡东西' : big && this._tideDir < 0 ? '退潮中 · 远滩露出来了' : big && pct > 90 ? '满潮 · 沙滩被淹没' : dir,
+    );
 
     this.$('h-favor').textContent = st.favor;
     const bonus = favorBonus(st.log.favor);
@@ -240,7 +251,8 @@ export class UI {
     this.$('h-oilk').textContent = `灯油 · 今晚需 ${lh.need}`;
     this.$('h-lv').textContent = st.flags.repaired ? `Lv${st.lhLevel}` : '—';
     this.$('h-lvk').textContent = st.flags.repaired ? `灯塔 · ${lh.name}` : '灯塔 · 熄灭';
-    this.$('h-atmos').textContent = g.build.atmos();
+    const atmos = g.build.atmos();
+    this.$('h-atmos').textContent = atmos >= RESTAURANT.atmosCap ? `${RESTAURANT.atmosCap} 满` : fmt(atmos);
 
     const obj = g.tutorial.objective();
     const key = `${obj.who}|${obj.text}|${obj.tail || ''}`;
@@ -265,7 +277,7 @@ export class UI {
     const raid = this.$('h-raid');
     if (st.phase === 'night' && g.night.mode === 'raid') {
       raid.classList.remove('hidden');
-      this.setHTML('h-raid', `${icon('raider')}<div><b>守夜中</b> · 黑潮还剩 ${g.night.activeCount()} 只 · ${Math.ceil(g.night.timer)} 秒后天亮<small>靠近它们按 <kbd>空格</kbd> 或鼠标左键挥灯驱散，被抢走的东西能抢回来</small></div>`);
+      this.setHTML('h-raid', `${icon('raider')}<div><b>守夜中</b> · ${RAIDERS}还剩 ${g.night.activeCount()} 只 · ${Math.ceil(g.night.timer)} 秒后天亮<small>靠近它们按 <kbd>空格</kbd> 或鼠标左键挥灯驱散，被抢走的东西能抢回来</small></div>`);
     } else raid.classList.add('hidden');
     this.root.querySelectorAll('[data-act="speed"]').forEach((b) => b.classList.toggle('on', Number(b.dataset.arg) === g.timeScale));
     this.$('h-mute').textContent = g.audio.muted ? '声音 关' : '声音 开';
@@ -300,10 +312,11 @@ export class UI {
     const dishSlots = dishes.length
       ? dishes.map((id) => this.slot(id, RECIPES[id].color, dishCount(st, id), RECIPES[id].name, '走到点了这道菜的客人身边，按 E 端给它', st.dishes[id])).join('')
       : '<div class="slot-hint" data-act="stove" data-arg="cook"><b>C</b>开炉做菜</div>';
-    const furn = Object.keys(BUILDINGS).filter((id) => st.furniture[id] > 0);
+    const furn = BUILD_ORDER.filter((id) => st.furniture[id] > 0);
     const furnSlots = furn.map((id) => {
       const sel = g.build.mode === 'place' && g.build.type === id;
-      return this.slot(id, BUILD_TINT[id], st.furniture[id], BUILDINGS[id].name, '点一下，然后在木台的格子上摆放', null, false, `data-act="place" data-arg="${id}"`)
+      const how = BUILDINGS[id].edge ? '点一下，然后贴到木台格子的边线上' : '点一下，然后在木台的格子上摆放';
+      return this.slot(id, BUILD_TINT[id], st.furniture[id], BUILDINGS[id].name, how, null, false, `data-act="place" data-arg="${id}"`)
         .replace('class="slot ', `class="slot ${sel ? 'sel ' : ''}`);
     }).join('');
     const precious = [];
@@ -347,12 +360,12 @@ export class UI {
     }
     el.style.left = `${Math.round(p.x)}px`;
     el.style.top = `${Math.round(p.y)}px`;
-    const key = `${f.id}|${f.label}|${f.warn ? 1 : 0}`;
+    const key = `${f.id}|${f.label}|${f.warn ? 1 : 0}|${f.sub || ''}`;
     if (this._ibtn !== key) {
       const fresh = !this._ibtn || this._ibtn.split('|')[0] !== String(f.id);
       this._ibtn = key;
       el.className = `ibtn ${f.warn ? 'warn' : ''} ${f.below ? 'below' : ''} ${fresh ? 'pop' : 'float'}`;
-      el.innerHTML = `<kbd>E</kbd><span class="ib-ic" style="--tint:${f.tint || '#fff3d6'}">${icon(f.icon)}</span><span class="ib-txt"><b>${f.label}</b>${f.sub ? `<small>${f.sub}</small>` : ''}</span>`;
+      el.innerHTML = `<kbd>${f.key || 'E'}</kbd><span class="ib-ic" style="--tint:${f.tint || '#fff3d6'}">${icon(f.icon)}</span><span class="ib-txt"><b>${f.label}</b>${f.sub ? `<small>${f.sub}</small>` : ''}</span>`;
     }
   }
 
@@ -650,12 +663,31 @@ export class UI {
         <button class="primary" ${ok ? '' : 'disabled'} data-act="hall">${icon('magic', 'sm')}${st.flags.repaired ? '施法建造' : '先修好灯塔'}</button>
       </div>`;
     }
-    const cards = Object.entries(BUILDINGS).map(([id, d]) => {
+    // Enlarging the deck: timber only, and the hall behind it grows a storey.
+    const lv = st.deckLevel || 1;
+    const ex = EXPAND[lv + 1];
+    if (built && ex) {
+      const ready = g.tutorial.step === 'done';
+      const ok = ready && canAfford(st, ex.cost) && !g.construct.active;
+      hall = `<div class="hallcard expand">
+        <div class="hall-art">${icon('expand')}</div>
+        <div class="hall-body">
+          <div class="name">${ex.name}<em>木台扩到 ${ex.size} 格</em></div>
+          <div class="need">${ex.desc}</div>
+          <div class="chips lg">${this.chips(ex.cost)}</div>
+        </div>
+        <button class="primary" ${ok ? '' : 'disabled'} data-act="expand">${icon('magic', 'sm')}${ok ? '施法扩建' : ready ? '木头不够' : '招待过大妖再说'}</button>
+      </div>`;
+    } else if (built) {
+      hall = `<div class="hallcard expand done"><div class="hall-art">${icon('hall')}</div><div class="hall-body"><div class="name">汤屋楼阁<em>木台 9 × 7 格</em></div><div class="need">食堂已经扩到最大了：三层金顶，东厢起楼。</div></div></div>`;
+    }
+    const cards = BUILD_ORDER.map((id) => {
+      const d = BUILDINGS[id];
       const ok = built && canAfford(st, d.cost);
       const have = st.furniture[id] || 0;
       return `<div class="bcard ${built ? '' : 'locked'}" title="${d.desc}">
         <div class="tile" style="--tint:${BUILD_TINT[id]}">${icon(id)}${have ? `<span class="n">${have}</span>` : ''}</div>
-        <div class="bc-body"><div class="name">${d.name}</div>
+        <div class="bc-body"><div class="name">${d.name}${d.edge ? '<em class="edge">贴边 · 不占格</em>' : ''}</div>
           <div class="badge">${d.seat ? `${icon('seat', 'xs')}座位 +1` : `${icon('atmos', 'xs')}氛围 +${d.atmos}`}</div>
           <div class="chips">${this.chips(d.cost)}</div>
         </div>
@@ -669,7 +701,7 @@ export class UI {
       <h3>家具${built ? '' : ' · 建好食堂后解锁'}</h3>
       <div class="bgrid">${cards}</div>
       <div class="btools"><button class="sm" ${built && g.build.objs.length ? '' : 'disabled'} data-act="place" data-arg="remove">收回摆好的家具</button></div>
-      <div class="hint">做好的家具会先放进背包。点「摆放」或背包里的图标，再到木台的格子上放下。食台越多，能同时招待的客人越多；装饰提高氛围，客人来得更勤，好感也更多。</div>`;
+      <div class="hint">做好的家具会先放进背包。点「摆放」或背包里的图标，再到木台的格子上放下；栏杆贴在格子的边线上，不占格子。食台越多，能同时招待的客人越多；装饰提高${icon('atmos', 'xs')}氛围（最多算到 ${RESTAURANT.atmosCap}），客人来得更勤，好感也更多。木头不够，就去砍树。</div>`;
   }
 
   lighthouseHTML() {
@@ -728,7 +760,7 @@ export class UI {
           </div>
         </div>
       </div>
-      <div class="hint">${icon('favor', 'xs')}好感决定退潮后东西的<b>多少</b>，灯塔的等级决定东西的<b>稀有</b>。油不够的夜里灯会变暗，黑潮会上岸捣乱。</div>
+      <div class="hint">${icon('favor', 'xs')}好感决定退潮后东西的<b>多少</b>，灯塔的等级决定东西的<b>稀有</b>。油不够的夜里灯会变暗，不怀好意的${RAIDERS}会趁黑摸上岸偷东西。</div>
       <h3>升级</h3>${up}`;
   }
 
@@ -757,6 +789,6 @@ export class UI {
     return `<h2><span>${icon('coin', 'hd')}行商的货摊</span><button class="x" data-act="close">关闭 <kbd>Esc</kbd></button></h2>
       <div class="hint quote">「妖怪的宝贝我都收。灵贝嘛……妖怪们不稀罕，我们人可稀罕得很。」</div>
       <h3>以物易物</h3>${tr}<h3>灵贝购买 · 你有 ${icon('coin', 'xs')}${st.coins}</h3><div class="ggrid">${goods}</div>
-      <div class="hint">灵贝是妖怪回礼里夹带的小玩意儿，赶走黑潮也会掉。在妖怪那儿不值钱，只有人类行商收。</div>`;
+      <div class="hint">灵贝是妖怪回礼里夹带的小玩意儿，赶走${RAIDERS}也会掉。在妖怪那儿不值钱，只有人类行商收。</div>`;
   }
 }

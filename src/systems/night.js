@@ -6,17 +6,20 @@ import { beachPoint, groundAt, heightAt } from '../world/terrain.js';
 import { rand, pick, damp, angleDamp } from '../util.js';
 import { itemCount, takeItem, addItem } from '../state.js';
 
+// A shrimp soldier or a crab general come ashore to help itself.
 class Raider {
-  constructor(game, delay) {
+  constructor(game, delay, kind = 'shrimp') {
     this.game = game;
-    this.m = makeRaiderModel();
+    this.kind = kind;
+    this.def = NIGHT.kinds[kind];
+    this.m = makeRaiderModel(kind);
     this.delay = delay;
     const a = rand(0, Math.PI * 2);
     const p = beachPoint(a, 0, undefined, game.waterLevel - 0.25);
     this.spawn = p.clone();
     this.pos = p.clone();
     this.pos.y = game.waterLevel - 1.2;
-    this.hp = NIGHT.raiderHp;
+    this.hp = this.def.hp;
     this.state = 'wait';
     this.t = rand(0, 5);
     this.stun = 0;
@@ -30,7 +33,7 @@ class Raider {
     const g = this.game;
     const claimed = new Set(g.night.raiders.filter((r) => r !== this && r.targetObj).map((r) => r.targetObj));
     const objs = g.build.stealable(claimed);
-    if (objs.length && Math.random() < 0.6) {
+    if (objs.length && Math.random() < this.def.furniture) {
       this.targetObj = pick(objs);
       this.target = this.targetObj.mesh.position.clone();
     } else {
@@ -54,10 +57,10 @@ class Raider {
     this.state = 'poof';
     this.poofT = 0.5;
     g.audio.play('poof');
-    g.fx.puff(this.pos.clone().setY(this.pos.y + 0.6), '#c8b8ff', 16, 2.4, 0.7, true);
+    g.fx.puff(this.pos.clone().setY(this.pos.y + 0.6), this.kind === 'crab' ? '#ffb89a' : '#ffd0b8', 16, 2.4, 0.7, true);
     g.fx.sparkle(this.pos.clone().setY(this.pos.y + 0.6), '#fff0a0', 8);
     if (this.carrying) this.dropCarry(true);
-    const coins = Math.floor(rand(2, 5));
+    const coins = Math.floor(rand(this.def.coins[0], this.def.coins[1]));
     g.state.coins += coins;
     let extra = '';
     if (Math.random() < 0.35) {
@@ -195,7 +198,8 @@ class Raider {
       const d = dest.clone().sub(this.pos);
       d.y = 0;
       const dist = d.length();
-      const sp = this.state === 'go' ? NIGHT.raiderSpeed : NIGHT.fleeSpeed;
+      const sp = this.state === 'go' ? this.def.speed : NIGHT.fleeSpeed * (this.kind === 'crab' ? 0.8 : 1);
+      this.moving = dist > 0.01;
       if (dist > 0.01) {
         this.pos.addScaledVector(d.normalize(), Math.min(dist, sp * dt));
         this.yaw = angleDamp(this.yaw, Math.atan2(d.x, d.z), 6, dt);
@@ -209,11 +213,7 @@ class Raider {
       }
     } else if (this.state === 'grab') {
       this.grabT -= dt;
-      m.body.rotation.z = Math.sin(this.t * 25) * 0.15;
-      if (this.grabT <= 0) {
-        m.body.rotation.z = 0;
-        this.grab();
-      }
+      if (this.grabT <= 0) this.grab();
     }
     if (this.sink) {
       this.pos.y -= dt * 1.5;
@@ -223,17 +223,11 @@ class Raider {
     }
     m.root.position.copy(this.pos);
     m.root.rotation.y = this.yaw;
-    const wob = 1 + Math.sin(this.t * 6) * 0.06;
-    m.blob.scale.set(wob, 2 - wob, wob);
-    m.drips.forEach((d, i) => (d.scale.y = 1 + Math.sin(this.t * 5 + i) * 0.3));
-    if (this.flash > 0) {
-      this.flash -= dt;
-      m.mat.emissive.set('#ffffff');
-      m.mat.emissiveIntensity = 2;
-    } else {
-      m.mat.emissive.set('#2a1f55');
-      m.mat.emissiveIntensity = 0.5;
-    }
+    const walking = this.stun <= 0 && (this.state === 'go' || this.state === 'flee');
+    this.gait = damp(this.gait || 0, walking ? 1 : 0.15, 8, dt);
+    m.pose(this.t, this.gait, this.state === 'grab');
+    if (this.flash > 0) this.flash -= dt;
+    m.flash(this.flash > 0);
   }
 
   get active() {
@@ -292,7 +286,12 @@ export class NightSystem {
     this.timer = NIGHT.raidDuration;
     this.defeated = 0;
     this.total = n;
-    for (let i = 0; i < n; i++) this.raiders.push(new Raider(this.game, 1.5 + i * rand(1.2, 2.6)));
+    // From the third day a crab general leads every few soldiers.
+    const crabs = st.day >= 3 ? Math.max(1, Math.floor(n / 3)) : n >= 5 ? 1 : 0;
+    for (let i = 0; i < n; i++) {
+      const kind = i > 0 && i % 3 === 2 && Math.floor(i / 3) < crabs ? 'crab' : 'shrimp';
+      this.raiders.push(new Raider(this.game, 1.5 + i * rand(1.2, 2.6), kind));
+    }
     this.game.markDirty();
   }
 
