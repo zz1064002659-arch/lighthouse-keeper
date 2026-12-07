@@ -330,6 +330,12 @@ export class Tutorial {
     const r = RECIPES[id];
     if (!r || dishCount(st, id) > 0 || canAfford(st, r.need)) return;
     if (g.stove.current?.id === id || g.stove.queue.some((q) => q.id === id)) return;
+    // Once the lessons are over the pantry opens once per guest: a bearer who is still not fed by
+    // nightfall leaves the treasure with the spirit instead (Restaurant.handOver).
+    if (this.step === 'done') {
+      if (gu.rescued) return;
+      gu.rescued = true;
+    }
     for (const k in r.need) addItem(st, k, 0, r.need[k]);
     g.markDirty();
     g.ui.dialog([S(`哎呀，做「${r.name}」的食材不够了？……好吧好吧，我肚子里还藏着一点私货，先拿去用！`)]);
@@ -348,10 +354,8 @@ export class Tutorial {
     this.checkT -= dt;
     if (this.checkT <= 0) {
       this.checkT = 1.5;
-      // Through the whole of day 2 as well: the two treasure-bearers must not leave hungry.
-      if (this.step !== 'done' || g.state.day === 2) {
-        for (const gu of g.restaurant.guests) if (gu.scripted && gu.waiting) this.rescue(gu);
-      }
+      // Long after the first two days as well: a treasure-bearer must never leave hungry.
+      for (const gu of g.restaurant.guests) if (gu.scripted && gu.waiting) this.rescue(gu);
     }
   }
 
@@ -451,6 +455,8 @@ export class Tutorial {
     const big = g.restaurant.guests.find((x) => x.big && x.state !== 'leave');
     if (big) return { who: 'spirit', text: `${big.def.name}来了！先把它招待好，小客人们会等一等的。` };
     if (st.spring && g.restaurant.bigAt > 0) return { who: 'spirit', text: '今天是大潮，大妖怪就要到了。' };
+    const bearer = g.restaurant.guests.find((x) => x.gift && x.waiting);
+    if (bearer) return { who: 'spirit', voiced: true, text: `${bearer.def.name}是带着宝贝来的稀客！把它想吃的菜端上去，宝贝就是你的——那是换机器人用的。` };
     const lack = g.goalLack();
     if (g.merchant.present) return { who: 'spirit', text: '人类的商船靠岸了，行商在码头尽头等着呢。' };
     if (isMerchantDay(st.day) && g.merchantAt > 0) return { who: 'spirit', text: '听说今天会有人类的商船经过。' };

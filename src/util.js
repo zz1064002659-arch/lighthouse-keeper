@@ -76,6 +76,8 @@ function outlineMat(thick, color) {
       );
     };
     m.customProgramCacheKey = () => `outline${key}`;
+    // The hull is pushed out along the normal by a fixed amount: it does not care which mesh it is on.
+    m.userData.bakeOk = true;
     outlineMats.set(key, m);
   }
   return outlineMats.get(key);

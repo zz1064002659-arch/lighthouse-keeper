@@ -290,8 +290,8 @@ export class Intro {
     this.actors = new THREE.Group();
     this.actors.add(this.kid.root, this.whale.root, this.boat, ...this.friends.map((f) => f.root));
     this.buildMarket();
+    // The cast (a couple of thousand meshes) only stands in the scene while the film runs: see setStage.
     this.actors.visible = false;
-    g.scene.add(this.actors);
 
     const L = this.legend;
     const shots = [
@@ -538,6 +538,7 @@ export class Intro {
     g.renderPass.scene = island ? g.scene : this.legend.scene;
     g.renderPass.camera = island ? g.camera : this.legend.camera;
     this.actors.visible = island;
+    if (island && !this.actors.parent) g.scene.add(this.actors);
     const mem = stage === 'memory';
     const trade = stage === 'trade';
     const raid = stage === 'raid';
@@ -953,6 +954,7 @@ export class Intro {
     this.setStage('arrival');
     this.stage = null;
     this.actors.visible = false;
+    g.scene.remove(this.actors);
     g.player.m.root.visible = true;
     g.player.m.armR.rotation.x = 0;
     g.world.lighthouse.setLevel(g.state.lhLevel);

@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { mesh, smooth, lathe, addOutline } from '../util.js';
 import { glow } from '../world/props.js';
 import { ITEMS } from '../data.js';
+import { bakeInPlace, instance } from '../bake.js';
 
 // ---------- helpers ----------
 const S = (r, w = 16, h = 12) => new THREE.SphereGeometry(r, w, h);
@@ -468,11 +469,15 @@ function ringGeo() {
   return geo;
 }
 
+// Every find, dish and piece of furniture is modelled once and welded (see bake.js); what goes into
+// the scene is a copy that shares the welded geometry.
+const welded = {};
+
 export function makeTideItem(id, quality = 0) {
   const g = new THREE.Group();
-  const model = (BUILDERS[id] || BUILDERS.crate)();
-  addOutline(model, 0.011);
-  g.add(model);
+  const key = BUILDERS[id] ? id : 'crate';
+  const tpl = welded[`tide:${key}`] || (welded[`tide:${key}`] = bakeInPlace(addOutline(BUILDERS[key](), 0.011)));
+  g.add(instance(tpl));
   if (quality > 0) {
     const beamMat = new THREE.MeshBasicMaterial({
       color: QUALITY_COLORS[quality], transparent: true, opacity: 0.35, depthWrite: false, blending: THREE.AdditiveBlending,
@@ -616,9 +621,15 @@ const DISHES = {
 };
 
 export function makeDish(recipeId) {
-  const g = new THREE.Group();
-  (DISHES[recipeId] || DISHES.skewer)(g);
-  addOutline(g, 0.008);
+  const key = DISHES[recipeId] ? recipeId : 'skewer';
+  let tpl = welded[`dish:${key}`];
+  if (!tpl) {
+    tpl = new THREE.Group();
+    DISHES[key](tpl);
+    addOutline(tpl, 0.008);
+    welded[`dish:${key}`] = bakeInPlace(tpl);
+  }
+  const g = instance(tpl);
   g.scale.setScalar(1.25);
   return g;
 }
@@ -683,6 +694,10 @@ function buildMats() {
 }
 
 export function makeBuilding(type) {
+  return instance(welded[`build:${type}`] || (welded[`build:${type}`] = bakeInPlace(buildBuilding(type))));
+}
+
+function buildBuilding(type) {
   const g = new THREE.Group();
   const M = mats();
   if (type === 'table') {
@@ -858,5 +873,7 @@ export function makeBuilding(type) {
     }
   });
   addOutline(g, 0.014);
+  // The hanging part swings as one piece.
+  if (g.userData.swing) g.userData.swing.userData.live = true;
   return g;
 }

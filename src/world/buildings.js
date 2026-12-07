@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { smooth, mesh, lathe, addOutline, textTexture, mulberry32, clamp } from '../util.js';
 import { DECK, DECK_HOME, DOCK, LIGHTHOUSE_POS, SHOP_POS, TOP_H } from './terrain.js';
 import { glow, plankTexture } from './props.js';
+import { bakeInPlace, bakeSwitchable } from '../bake.js';
 
 function put(geo, mat, x, y, z, parent, sx = 1, sy = 1, sz = 1) {
   const m = mesh(geo, mat, x, y, z, parent);
@@ -514,8 +515,12 @@ function buildTower(lv, root, toDeck, doorA) {
   }
 
   addOutline(g, 0.028);
+  // The vane and the banners move; the rest of the tower is welded into a handful of meshes.
+  vane.userData.live = true;
+  for (const b of banners) b.userData.live = true;
+  const bake = bakeSwitchable(g);
   g.visible = false;
-  return { group: g, lampMat, glassMat, lampY: glassY, vane, banners, H, beam: T.beam, tilt: lv === 1 ? 0.32 : 0 };
+  return { group: g, lampMat, glassMat, lampY: glassY, vane, banners, H, beam: T.beam, tilt: lv === 1 ? 0.32 : 0, bake };
 }
 
 export function makeLighthouse() {
@@ -558,6 +563,10 @@ export function makeLighthouse() {
     models,
     lampWorld: new THREE.Vector3(),
     level: 1,
+    // Welded for everyday use; in loose parts while the builder takes a tower down and puts one up.
+    setBaked(on) {
+      for (const m of models) if (m) m.bake.set(on);
+    },
     // Which tower stands. `show` can be false while an upgrade is still raising it.
     setLevel(lv, show = true) {
       api.level = lv;
@@ -933,6 +942,9 @@ export function makeShop() {
   g.add(lampLight);
   for (const tier of tiers) if (tier) addOutline(tier, 0.024);
   void roofY;
+  // Curtains, lanterns and the cat's paw move; everything else in a tier is welded into a handful of meshes.
+  for (const o of [...noren, ...M.lanterns, paw]) o.userData.live = true;
+  const bakes = tiers.map((tier) => (tier ? bakeSwitchable(tier) : null));
 
   const main = { x: SHOP_POS.x, z: SHOP_POS.z, hw: 4.0, hd: 2.5 };
   const wing = { x: SHOP_POS.x + W.x, z: SHOP_POS.z + W.z, hw: W.w / 2 + 0.3, hd: W.d / 2 + 0.3 };
@@ -944,6 +956,10 @@ export function makeShop() {
     obstacles: [main],
     // Ground the wing stands on, so the meadow can be cleared from under it.
     wingRect: { x0: wing.x - wing.hw - 0.4, x1: wing.x + wing.hw + 0.4, z0: wing.z - wing.hd - 0.4, z1: wing.z + wing.hd + 0.3 },
+    // Welded for everyday use; in loose parts while the builder raises a tier.
+    setBaked(on) {
+      for (const b of bakes) if (b) b.set(on);
+    },
     setLevel(lv) {
       api.level = lv;
       tiers.forEach((tier, i) => tier && (tier.visible = i <= lv));
@@ -1058,5 +1074,6 @@ export function makeDock() {
   coil.rotation.x = Math.PI / 2;
   put(new THREE.TorusGeometry(0.2, 0.07, 6, 16), rope, DOCK.x0 + 3, DOCK.h + 0.19, DOCK.z + 0.8, g).rotation.x = Math.PI / 2;
   addOutline(g, 0.02);
+  bakeInPlace(g);
   return { group: g };
 }

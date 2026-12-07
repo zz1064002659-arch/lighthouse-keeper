@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { std, mesh, mulberry32 } from '../util.js';
+import { bakeInPlace } from '../bake.js';
 
 // Materials whose emissive glow follows nightfall.
 export const glowMats = [];
@@ -218,6 +219,8 @@ export function makeSpiritTown(scene) {
   addTower(-26, -4, 7, 2);
   addTower(26, -6, 6, 2);
   windows.count = wi;
+  // Thirty-odd boxes and roofs on the horizon: three meshes.
+  bakeInPlace(g);
   g.add(windows);
   scene.add(g);
   return {

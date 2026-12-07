@@ -428,6 +428,14 @@ class Game {
       }
       if (big) this.after(1.5, () => ui.banner('大潮退得很远', 'big', '远滩和沉船都露出来了，越远的东西越好', 6));
     } else if (name === 'night') {
+      // A robot's treasure whose bearer went unfed today is left with the stove spirit.
+      const left = this.restaurant.handOver();
+      if (left.length) {
+        this.after(6.5, () => {
+          ui.banner(`炭炭替稀客转交了宝贝：${left.map((n) => `「${n}」`).join('、')}`, 'gift', '没吃上饭的稀客临走把它留下了。商船靠岸那天拿给行商，能换到会干活的机器人', 7);
+          this.audio.play('notify');
+        });
+      }
       this.restaurant.sendAllHome();
       this.merchant.leave();
       this.build.stop();
@@ -1305,6 +1313,12 @@ class Game {
       else this.ui.prompt('');
     }
     this.ui.tick(rawDt);
+    // The sun's shadow map covers the whole island from a fixed spot, and drawing it costs nearly as
+    // much as the picture itself: it is redrawn every other frame, which only the shadows of things on
+    // the move could ever show, and they trail by a single frame.
+    this.frame = (this.frame || 0) + 1;
+    this.renderer.shadowMap.autoUpdate = false;
+    if (this.frame & 1) this.renderer.shadowMap.needsUpdate = true;
     this.composer.render();
     this.governRes(rawDt);
   }

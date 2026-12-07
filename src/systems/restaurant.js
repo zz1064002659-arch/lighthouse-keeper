@@ -8,6 +8,12 @@ import { takeDish, dishCount } from '../state.js';
 import { makeGift } from './tide.js';
 import { icon } from '../ui/icons.js';
 
+// A treasure the keeper neither holds nor has already traded for its tool.
+const owed = (st, k) => !st.tools[TREASURES[k].trade] && !st.treasures[k];
+
+// When the merchant next ties up, as a guest would say it.
+const shipDay = (day) => (isMerchantDay(day) ? '今天' : isMerchantDay(day + 1) ? '明天' : isMerchantDay(day + 2) ? '后天' : '过两天');
+
 // Where a big guest hovers: off the seaward edge of the deck, however large the deck has grown.
 const bigSpot = () => new THREE.Vector3(DECK.cx, DECK.h + 3.3, DECK.z0 + DECK.d + 2.2);
 
@@ -23,6 +29,8 @@ class Guest {
     if (!this.big) this.model.root.scale.setScalar(1.3);
     game.scene.add(this.model.root);
     this.scripted = !!opts.scripted;
+    // The treasure a special guest was sent with (see Restaurant.startDay); null for a chance visitor.
+    this.gift = opts.gift || null;
     const a = rand(0.2, Math.PI - 0.2);
     const far = opts.dist || 46;
     this.pos = new THREE.Vector3(Math.cos(a) * far, game.waterLevel + 1.6, Math.sin(a) * far);
@@ -132,28 +140,34 @@ class Guest {
       }
       g.markDirty();
     } else if (this.special) {
-      if (this.typeId === 'xiaoxi') {
+      if (this.typeId === 'xiaoxi' && (this.gift || 'bell') === 'bell') {
         st.treasures.bell = (st.treasures.bell || 0) + 1;
         const lines = [
           { name: '小汐', text: '好好吃！……灯真的又亮起来了呢。' },
           { name: '小汐', text: '这个给你，「醒神铃」，是我们妖怪的小宝贝。我们留着没什么用，人类却稀罕得很。' },
         ];
-        if (isMerchantDay(st.day + 1)) lines.push({ name: '小汐', text: '明天会有人类的商船靠岸。你拿去给行商看看，说不定能换到好东西。' });
+        lines.push({ name: '小汐', text: `${shipDay(st.day)}会有人类的商船靠岸。你拿去给行商看看，说不定能换到好东西。` });
         g.ui.dialog(lines);
       } else {
-        // A treasure the keeper has no use for yet comes first, in the order of TREASURES (the two robots
-        // lead), so every trade at the merchant's can be reached.
+        // A bearer hands over the treasure it was sent with, whatever order the guests were fed in. A chance
+        // visitor brings one the keeper has no use for yet, in the order of TREASURES (the two robots lead),
+        // so every trade at the merchant's can be reached.
         const all = Object.keys(TREASURES);
-        const fresh = all.filter((k) => !st.tools[TREASURES[k].trade] && !st.treasures[k]);
-        const id = fresh.length ? fresh[0] : pick(all);
+        const fresh = all.filter((k) => owed(st, k));
+        const id = this.gift || (fresh.length ? fresh[0] : pick(all));
         st.treasures[id] = (st.treasures[id] || 0) + 1;
         if (this.scripted && id === 'conch') {
-          // Day 2: the second of the two treasures that buy the robots at tomorrow's stall.
+          // The second of the two treasures that buy the robots at the merchant's stall.
           const lines = [
             { name: this.def.name, text: '呼……好、好吃！背着它走了这么远，值了。' },
             { name: this.def.name, text: '这个给你，「潮音螺」。贴在耳朵上，能听见别人心里正想吃什么……我用不上，我只想吃。' },
           ];
-          if (isMerchantDay(st.day + 1)) lines.push({ name: '炭炭', text: '两件宝贝啦！明天商船靠岸，都拿去给行商看看——听说人类的工坊能拿它们换会干活的机器人：一个替你赶海，一个替你掌勺。' });
+          lines.push({
+            name: '炭炭',
+            text: st.treasures.bell
+              ? `两件宝贝啦！${shipDay(st.day)}商船靠岸，都拿去给行商看看——听说人类的工坊能拿它们换会干活的机器人：一个替你赶海，一个替你掌勺。`
+              : `${shipDay(st.day)}商船靠岸，拿去给行商看看——听说人类的工坊肯拿一个会掌勺的机器人来换它。`,
+          });
           g.ui.dialog(lines);
         } else g.ui.banner(`${this.def.name}送给你一件宝贝：「${TREASURES[id].name}」`, 'gift', TREASURES[id].hint);
         g.audio.play('notify');
@@ -302,11 +316,18 @@ export class Restaurant {
     this.spawnT = RESTAURANT.firstSpawn;
     // Two special guests drop by after the whale on day 2, a day ahead of the merchant: Xiaoxi with the
     // bell and the hermit crab with the conch, so that both robots can be had at the very first stall.
-    this.queue = st.day === 2 ? ['xiaoxi', 'hermit'] : [];
+    // They are the first through the door, they wait as long as it takes, and each brings its own
+    // treasure whichever is fed first. Whatever is still owed on a later day (an older save, a day 2 cut
+    // short) comes the same way, first thing in the morning; and if a bearer still goes unfed, the
+    // treasure is left with the stove spirit at nightfall (see handOver).
+    this.queue = [];
+    if (st.day >= 2) {
+      if (owed(st, 'bell')) this.queue.push('xiaoxi');
+      if (owed(st, 'conch')) this.queue.push('hermit');
+    }
     this.spawned = 0;
-    // Later the hermit crab turns up now and then; every day while a robot is still missing.
-    const robotless = ['bell', 'conch'].some((k) => !st.tools[TREASURES[k].trade] && !st.treasures[k]);
-    this.specialAt = st.day > 2 && !st.spring && (robotless || Math.random() < RESTAURANT.specialChance) ? rand(25, 90) : -1;
+    // Once both robots are spoken for, the hermit crab turns up now and then with the other treasures.
+    this.specialAt = st.day > 2 && !this.queue.length && !st.spring && Math.random() < RESTAURANT.specialChance ? rand(25, 90) : -1;
     // A spring tide only comes once the island has earned it (see GOAL), and it brings a big yokai:
     // it comes first, and has the island to itself until it has eaten.
     this.bigAt = st.spring ? 12 : -1;
@@ -326,6 +347,16 @@ export class Restaurant {
 
   sendAllHome() {
     for (const gu of this.guests) if (gu.state !== 'leave') gu.leave(gu.state === 'eat');
+  }
+
+  // Nightfall, and a robot's treasure is still owed (its bearer never got a seat, or never got its
+  // supper): it is left with the stove spirit, so the two robots can always be had. Returns the names.
+  handOver() {
+    const st = this.game.state;
+    if (st.day < 2) return [];
+    const ids = ['bell', 'conch'].filter((k) => owed(st, k));
+    for (const k of ids) st.treasures[k] = 1;
+    return ids.map((k) => TREASURES[k].name);
   }
 
   spawn(typeId, opts = {}) {
@@ -370,19 +401,22 @@ export class Restaurant {
       const busy = this.bigBusy;
       if (!busy) this.spawnT -= dt;
       if (!busy && this.spawnT <= 0 && this.freeSeats().length) {
-        const type = this.queue.length ? this.queue.shift() : this.pickNormal();
+        const bearer = this.queue.length > 0;
+        const type = bearer ? this.queue.shift() : this.pickNormal();
         const opts = {};
-        if (type === 'xiaoxi' || type === 'hermit') {
-          // The two treasure-bearers of day 2 order whatever the kitchen can still manage after the whale,
-          // and wait a long time for it (the spirit's pantry covers them too, see Tutorial.rescue).
+        if (bearer) {
+          // The treasure-bearers order whatever the kitchen can still manage, and never give up waiting
+          // (the spirit's pantry covers them too, see Tutorial.rescue).
           opts.orders = [g.canMake('soup') || !g.canMake('skewer') ? 'soup' : 'skewer'];
-          opts.patience = 150;
+          opts.patience = 9999;
           opts.scripted = true;
+          opts.gift = type === 'xiaoxi' ? 'bell' : 'conch';
         }
         const gu = this.spawn(type, opts);
         if (gu && gu.special) this.announceSpecial(gu);
         const atmos = g.build.atmos();
-        this.spawnT = RESTAURANT.spawnInterval * (1 - Math.min(0.4, atmos * RESTAURANT.atmosSpawnBonus)) * rand(0.75, 1.2);
+        // The second bearer is right behind the first.
+        this.spawnT = this.queue.length ? 5 : RESTAURANT.spawnInterval * (1 - Math.min(0.4, atmos * RESTAURANT.atmosSpawnBonus)) * rand(0.75, 1.2);
       }
       if (!busy && this.specialAt > 0 && this.dayT > this.specialAt && this.freeSeats().length) {
         this.specialAt = -1;

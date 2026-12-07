@@ -63,7 +63,7 @@ function circleTexture() {
 // Remembers where every direct child of a group belongs, lowest first.
 function collectParts(group) {
   group.updateWorldMatrix(true, true);
-  return group.children.filter((o) => !o.isLight).map((o) => {
+  return group.children.filter((o) => !o.isLight && !o.userData.baked).map((o) => {
     const bb = new THREE.Box3().setFromObject(o);
     return {
       o, y: (bb.min.y + bb.max.y) / 2, h: bb.max.y - bb.min.y, c: bb.getCenter(new THREE.Vector3()),
@@ -89,8 +89,11 @@ export class Construction {
     this.game = game;
     this.run = null;
     const w = game.world;
+    // The buildings stand welded (see bake.js); their loose parts are only out for the count, and for the show.
+    this.setBaked(false);
     this.tierParts = w.shop.tiers.map((t) => (t ? collectParts(t) : null));
     this.towerParts = w.lighthouse.models.map((m) => (m ? collectParts(m.group) : null));
+    this.setBaked(true);
 
     const tex = circleTexture();
     this.circle = new THREE.Mesh(
@@ -111,6 +114,12 @@ export class Construction {
     return !!this.run;
   }
 
+  setBaked(on) {
+    const w = this.game.world;
+    w.shop.setBaked(on);
+    w.lighthouse.setBaked(on);
+  }
+
   // Snap the hall to built / unbuilt at a given size, without any show.
   apply(built, level = 1) {
     const g = this.game;
@@ -123,6 +132,7 @@ export class Construction {
     w.shop.setLevel(level);
     w.scenery.setCleared(built ? level : 0);
     for (const parts of [...this.tierParts, ...this.towerParts]) if (parts) resetParts(parts);
+    this.setBaked(true);
     this.clearTiles();
     this.circle.visible = this.circle2.visible = false;
     this.run = null;
@@ -152,6 +162,7 @@ export class Construction {
     const rnd = mulberry32(7 + to);
     const old = from > 0 ? deckSize(from) : { cols: 0, rows: 0, w: 0, d: 0 };
     this.apply(from > 0, to);
+    this.setBaked(false);
     w.deck.group.visible = true;
     w.shop.group.visible = true;
     const top = w.deck.top;
@@ -230,6 +241,7 @@ export class Construction {
     const old = this.towerParts[from];
     const parts = this.towerParts[to];
     for (const list of this.towerParts) if (list) resetParts(list);
+    this.setBaked(false);
     const DOWN = 1.7;
     [...old].reverse().forEach((p, i) => {
       p.at = 0.9 + (i / old.length) * DOWN;
@@ -256,6 +268,7 @@ export class Construction {
       fx: new THREE.Vector3(LIGHTHOUSE_POS.x, LIGHTHOUSE_POS.y + model.H * 0.55, LIGHTHOUSE_POS.z), fxSpread: new THREE.Vector3(4, model.H * 0.9, 4),
       finish: () => {
         for (const list of this.towerParts) if (list) resetParts(list);
+        this.setBaked(true);
         lh.setLevel(to);
         this.circle.visible = this.circle2.visible = false;
         this.run = null;

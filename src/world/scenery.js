@@ -6,6 +6,7 @@ import {
 } from './terrain.js';
 import { TREE } from '../data.js';
 import { glow, grassClumpGeometry, flowerGeometry, windMaterial, plankTexture } from './props.js';
+import { bakeInPlace, weldInto } from '../bake.js';
 
 const soft = (color, opts = {}) => smooth(color, { roughness: 0.92, ...opts });
 const S = (r, w = 16, h = 12) => new THREE.SphereGeometry(r, w, h);
@@ -436,6 +437,9 @@ function makeTorii() {
   }
   addOutline(g, 0.03);
   g.userData.shide = shide;
+  // The paper streamers flutter; the gate itself is welded.
+  for (const p of shide) p.userData.live = true;
+  bakeInPlace(g);
   return g;
 }
 
@@ -492,7 +496,7 @@ function makeWreck() {
     const m = put(S(0.1 + (i % 3) * 0.04, 10, 8), algae, x, 0.25 + ((i * 7) % 5) * 0.28, ((i % 2) * 2 - 1) * (0.6 + (i % 4) * 0.25), g, 1, 0.6, 1);
     m.castShadow = false;
   }
-  return g;
+  return bakeInPlace(g);
 }
 
 function starGeometry() {
@@ -573,6 +577,8 @@ export function makeScenery(scene, wingRect = null) {
     holder.position.set(x, y, z);
     const model = type === 'f' ? fir(s) : type === 'm' ? matsu(s) : type === 's' ? roundTree(s, SAKURA_MATS, 'sakura') : roundTree(s, LEAF_MATS, 'leaf');
     model.rotation.y = rnd() * 6;
+    // Trunk, limbs and the solid cores of the crown become one mesh per colour; the leaf cards stay as they are.
+    bakeInPlace(model);
     holder.add(model);
     const st = stump(s);
     st.position.set(x, y + 0.04, z);
@@ -586,6 +592,8 @@ export function makeScenery(scene, wingRect = null) {
   });
 
   const bushes = [];
+  // The solid cores of all the bushes that go at the same time (see setCleared) are welded together.
+  const bushCores = { 0: [], 2: [], 3: [] };
   for (let i = 0; i < 34; i++) {
     const a = rnd() * Math.PI * 2;
     const r = 4 + rnd() * 11.5;
@@ -600,8 +608,9 @@ export function makeScenery(scene, wingRect = null) {
     const lumps = [[0, s * 0.6, 0, s, s * 0.75, s], [s * 0.7, s * 0.45, s * 0.2, s * 0.7, s * 0.55, s * 0.7], [-s * 0.55, s * 0.4, -s * 0.3, s * 0.6, s * 0.5, s * 0.6]];
     const cards = [];
     const flowers = [];
+    const cores = [];
     lumps.forEach(([lx, ly, lz, rx, ry, rz], k) => {
-      put(LEAF_GEOS[(i + k) % 3], mats[(i + k) % 3], lx, ly, lz, bush, rx * 0.85, ry * 0.82, rz * 0.85);
+      cores.push(put(LEAF_GEOS[(i + k) % 3], mats[(i + k) % 3], lx, ly, lz, bush, rx * 0.85, ry * 0.82, rz * 0.85));
       blobCards(cards, PAL.leaf[i % 3], lx, ly, lz, rx, ry, rz, 0, 0, 0, { density: 1.5, minY: -0.2, size: 0.8 });
       // Azaleas carry their blossom on top of the leaves.
       if (azalea) blobCards(flowers, PAL.azalea[0], lx, ly + ry * 0.12, lz, rx * 1.06, ry * 1.06, rz * 1.06, 0, 0, 0, { density: 0.9, minY: 0.05, size: 0.62 });
@@ -611,8 +620,16 @@ export function makeScenery(scene, wingRect = null) {
     bush.position.set(x, heightAt(x, z), z);
     bush.rotation.y = rnd() * 6;
     scene.add(bush);
-    bushes.push({ bush, lv: coverLevel(x, z, 0.9) });
+    const lv = coverLevel(x, z, 0.9);
+    bushes.push({ bush, lv });
+    bushCores[lv].push(...cores);
   }
+  const bushHolders = [0, 2, 3].map((lv) => {
+    const holder = new THREE.Group();
+    scene.add(holder);
+    weldInto(holder, bushCores[lv]);
+    return { holder, lv };
+  });
 
   // Grass, flowers, dune grass and seagrass share one wind.
   const GRASS_N = 15500;
@@ -741,6 +758,7 @@ export function makeScenery(scene, wingRect = null) {
 
   // Rocks: dry boulders up the beach, dark wet reef out on the flats.
   const rockMats = [soft('#8d877d'), soft('#a39b8c'), soft('#6f7270')];
+  const rocks = [];
   for (let i = 0; i < 80; i++) {
     const a = rnd() * Math.PI * 2;
     const rr = 17.5 + rnd() * 29;
@@ -754,9 +772,13 @@ export function makeScenery(scene, wingRect = null) {
     const m = mesh(ROCK_GEOS[i % 5], r > 31.5 ? rockMats[2] : rockMats[i % 2], x, heightAt(x, z) + s * 0.18, z);
     m.scale.set(s, s * (0.55 + rnd() * 0.4), s * (0.8 + rnd() * 0.4));
     m.rotation.y = rnd() * 6;
-    scene.add(m);
+    rocks.push(m);
     if (s > 0.95) obstacles.push({ x, z, r: s * 0.75 });
   }
+  // Eighty boulders, three colours of stone: three meshes.
+  const rockHolder = new THREE.Group();
+  scene.add(rockHolder);
+  weldInto(rockHolder, rocks);
 
   // Starfish and shells that only show when the tide is out.
   const starMat = new THREE.MeshStandardMaterial({ roughness: 0.7 });
@@ -885,6 +907,7 @@ export function makeScenery(scene, wingRect = null) {
       tufts.instanceMatrix.needsUpdate = true;
       flowers.instanceMatrix.needsUpdate = true;
       for (const b of bushes) b.bush.visible = !(b.lv && level >= b.lv);
+      for (const b of bushHolders) b.holder.visible = !(b.lv && level >= b.lv);
     },
     nearestTree(pos, reach = 1.5) {
       let best = null;
